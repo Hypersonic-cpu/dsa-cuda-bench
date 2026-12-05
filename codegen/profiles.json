@@ -1,0 +1,11 @@
+{
+  "target": "sm_90a",
+  "index_heads": 64,
+  "index_dim": 128,
+  "mla_heads": 128,
+  "latent_dim": 512,
+  "rope_dim": 64,
+  "kv_groups": 1,
+  "kv_stride": 1,
+  "topk": 2048
+}

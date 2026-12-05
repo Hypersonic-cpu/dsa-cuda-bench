@@ -1,0 +1,6 @@
+*.sh text eol=lf
+
+# Preserve generated code, vendor imports, and patch context verbatim.
+generated/** linguist-generated=true -whitespace
+third_party/** linguist-vendored=true -whitespace
+*.patch -whitespace

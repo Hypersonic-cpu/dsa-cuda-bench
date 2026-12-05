@@ -1,0 +1,10 @@
+--- a/sparse_mla_fwd_pipelined.py
++++ b/sparse_mla_fwd_pipelined.py
+@@ -167,6 +167,7 @@
+                 acc_o_l[h_i, d_i] /= sumexp[h_i]
+             for h_i in T.Parallel(H_per_block):
+                 sumexp[h_i] = T.log2(sumexp[h_i]) + m_i[h_i] * sm_scale
++            T.copy(sumexp, Lse[b_i, s_i, H0:H1])
+             T.copy(acc_o_l, O_shared[:, : D // 2])
+             T.copy(O_shared[:, : D // 2], Output[b_i, s_i, H0:H1, 0 : D // 2])
+ 

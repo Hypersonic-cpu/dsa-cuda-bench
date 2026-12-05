@@ -1,0 +1,105 @@
+# from tvm.script import ir as I
+# from tvm.script import tirx as T
+
+@I.ir_module
+class Module:
+    @T.prim_func
+    def clean_logits_(self_handle: T.handle, args: T.handle, num_args: T.int32, result: T.handle("void", "global")) -> T.int32:
+        T.func_attr({"calling_conv": 1, "global_symbol": "__tvm_ffi_clean_logits_", "target": T.target({"keys": ["cpu"], "kind": "c", "tag": ""}), "thread_extent": {}, "tirx.is_entry_func": True, "tl.has_tma": T.bool(False), "tl.readonly_param_indices": [0, 1, 2], "tma_descriptor_args": {}})
+        assert num_args == 3, ("RuntimeError", ["clean_logits_: num_args should be 3"])
+        assert not T.isnullptr(args), ("RuntimeError", ["clean_logits_: args pointer is NULL"])
+        Logits_type_index: T.int32 = T.tvm_struct_get(args, 0, 13, "int32")
+        assert Logits_type_index == 0 or Logits_type_index == 4 or Logits_type_index == 7 or 64 <= Logits_type_index, ("RuntimeError", ["kernel clean_logits_ input Logits expected pointer or tensor handle"])
+        CuSeqLenKS_type_index: T.int32 = T.tvm_struct_get(args, 1, 13, "int32")
+        assert CuSeqLenKS_type_index == 0 or CuSeqLenKS_type_index == 4 or CuSeqLenKS_type_index == 7 or 64 <= CuSeqLenKS_type_index, ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKS expected pointer or tensor handle"])
+        CuSeqLenKE_type_index: T.int32 = T.tvm_struct_get(args, 2, 13, "int32")
+        assert CuSeqLenKE_type_index == 0 or CuSeqLenKE_type_index == 4 or CuSeqLenKE_type_index == 7 or 64 <= CuSeqLenKE_type_index, ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKE expected pointer or tensor handle"])
+        Logits: T.handle = T.Select(Logits_type_index == 70, T.handle_add_byte_offset(T.tvm_struct_get(args, 0, 15, "handle"), 24), T.tvm_struct_get(args, 0, 15, "handle"))
+        CuSeqLenKS: T.handle = T.Select(CuSeqLenKS_type_index == 70, T.handle_add_byte_offset(T.tvm_struct_get(args, 1, 15, "handle"), 24), T.tvm_struct_get(args, 1, 15, "handle"))
+        CuSeqLenKE: T.handle = T.Select(CuSeqLenKE_type_index == 70, T.handle_add_byte_offset(T.tvm_struct_get(args, 2, 15, "handle"), 24), T.tvm_struct_get(args, 2, 15, "handle"))
+        clean_logits__Logits_is_null: T.bool = T.isnullptr(Logits)
+        assert not clean_logits__Logits_is_null, ("RuntimeError", ["clean_logits_.Logits is expected to have non-NULL pointer"])
+        clean_logits__CuSeqLenKS_is_null: T.bool = T.isnullptr(CuSeqLenKS)
+        assert not clean_logits__CuSeqLenKS_is_null, ("RuntimeError", ["clean_logits_.CuSeqLenKS is expected to have non-NULL pointer"])
+        clean_logits__CuSeqLenKE_is_null: T.bool = T.isnullptr(CuSeqLenKE)
+        assert not clean_logits__CuSeqLenKE_is_null, ("RuntimeError", ["clean_logits_.CuSeqLenKE is expected to have non-NULL pointer"])
+        clean_logits__Logits_shape: T.handle("int64", "global") = T.tvm_struct_get(Logits, 0, 2, "handle")
+        clean_logits__Logits_shape_1 = T.decl_buffer((2,), "int64", data=clean_logits__Logits_shape)
+        clean_logits__CuSeqLenKS_shape: T.handle("int64", "global") = T.tvm_struct_get(CuSeqLenKS, 0, 2, "handle")
+        clean_logits__CuSeqLenKS_shape_1 = T.decl_buffer((1,), "int64", data=clean_logits__CuSeqLenKS_shape)
+        clean_logits__CuSeqLenKE_shape: T.handle("int64", "global") = T.tvm_struct_get(CuSeqLenKE, 0, 2, "handle")
+        clean_logits__CuSeqLenKE_shape_1 = T.decl_buffer((1,), "int64", data=clean_logits__CuSeqLenKE_shape)
+        assert T.tvm_struct_get(Logits, 0, 4, "int32") == 2, ("RuntimeError", ["kernel clean_logits_ input Logits ndim mismatch, expected 2"])
+        assert T.bool(True), ("RuntimeError", ["Symbolic shape variable seq_len requires at least one non-null buffer among: clean_logits_.Logits, clean_logits_.CuSeqLenKS, clean_logits_.CuSeqLenKE"])
+        seq_len: T.int32 = T.Cast("int32", clean_logits__Logits_shape_1[0])
+        seq_len_kv: T.int32 = T.Cast("int32", clean_logits__Logits_shape_1[1])
+        clean_logits__Logits_strides: T.handle("int64", "global") = T.tvm_struct_get(Logits, 0, 3, "handle")
+        clean_logits__Logits_strides_1 = T.decl_buffer((2,), "int64", data=clean_logits__Logits_strides)
+        dev_id: T.int32 = T.tvm_struct_get(Logits, 0, 9, "int32")
+        Logits_1: T.handle("float32", "global") = T.tvm_struct_get(Logits, 0, 1, "handle")
+        T.attr(Logits_1, "storage_alignment", 64)
+        assert T.tvm_struct_get(CuSeqLenKS, 0, 4, "int32") == 1, ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKS ndim mismatch, expected 1"])
+        clean_logits__CuSeqLenKS_strides: T.handle("int64", "global") = T.tvm_struct_get(CuSeqLenKS, 0, 3, "handle")
+        clean_logits__CuSeqLenKS_strides_1 = T.decl_buffer((1,), "int64", data=clean_logits__CuSeqLenKS_strides)
+        CuSeqLenKS_1: T.handle("int32", "global") = T.tvm_struct_get(CuSeqLenKS, 0, 1, "handle")
+        T.attr(CuSeqLenKS_1, "storage_alignment", 64)
+        assert T.tvm_struct_get(CuSeqLenKE, 0, 4, "int32") == 1, ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKE ndim mismatch, expected 1"])
+        clean_logits__CuSeqLenKE_strides: T.handle("int64", "global") = T.tvm_struct_get(CuSeqLenKE, 0, 3, "handle")
+        clean_logits__CuSeqLenKE_strides_1 = T.decl_buffer((1,), "int64", data=clean_logits__CuSeqLenKE_strides)
+        CuSeqLenKE_1: T.handle("int32", "global") = T.tvm_struct_get(CuSeqLenKE, 0, 1, "handle")
+        T.attr(CuSeqLenKE_1, "storage_alignment", 64)
+        T.attr("default", "device_id", dev_id)
+        T.attr("default", "device_type", 2)
+        assert T.tvm_struct_get(Logits, 0, 5, "uint8") == T.uint8(2) and T.tvm_struct_get(Logits, 0, 6, "uint8") == T.uint8(32) and T.tvm_struct_get(Logits, 0, 7, "uint16") == T.uint16(1), ("RuntimeError", ["kernel clean_logits_ input Logits dtype mismatch, expected float32"])
+        assert T.if_then_else(T.isnullptr(clean_logits__Logits_strides), 1, T.Cast("int32", clean_logits__Logits_strides_1[1])) == 1 or seq_len_kv == 1, ("RuntimeError", ["kernel clean_logits_ input Logits strides[1] violates packed ABI constraint"])
+        assert T.Cast("int32", clean_logits__Logits_shape_1[1]) == T.if_then_else(T.isnullptr(clean_logits__Logits_strides), 1, T.Cast("int32", clean_logits__Logits_strides_1[0])) or T.Cast("int32", clean_logits__Logits_shape_1[1]) == 0 or seq_len == 1, ("RuntimeError", ["kernel clean_logits_ input Logits strides[0] violates packed ABI constraint"])
+        assert T.uint64(0) == T.tvm_struct_get(Logits, 0, 8, "uint64"), ("RuntimeError", ["kernel clean_logits_ input Logits byte_offset violates packed ABI constraint"])
+        assert T.tvm_struct_get(Logits, 0, 10, "int32") == 2, ("RuntimeError", ["kernel clean_logits_ input Logits device_type mismatch, expected cuda"])
+        assert seq_len == 0 or seq_len_kv == 0 or not T.isnullptr(Logits_1), ("RuntimeError", ["kernel clean_logits_ input Logits data pointer is NULL"])
+        assert T.tvm_struct_get(CuSeqLenKS, 0, 5, "uint8") == T.uint8(0) and T.tvm_struct_get(CuSeqLenKS, 0, 6, "uint8") == T.uint8(32) and T.tvm_struct_get(CuSeqLenKS, 0, 7, "uint16") == T.uint16(1), ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKS dtype mismatch, expected int32"])
+        assert T.Cast("int32", clean_logits__Logits_shape_1[0]) == T.Cast("int32", clean_logits__CuSeqLenKS_shape_1[0]), ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKS shape[0] violates packed ABI constraint"])
+        assert T.if_then_else(T.isnullptr(clean_logits__CuSeqLenKS_strides), 1, T.Cast("int32", clean_logits__CuSeqLenKS_strides_1[0])) == 1 or seq_len == 1, ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKS strides[0] violates packed ABI constraint"])
+        assert T.uint64(0) == T.tvm_struct_get(CuSeqLenKS, 0, 8, "uint64"), ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKS byte_offset violates packed ABI constraint"])
+        assert T.tvm_struct_get(CuSeqLenKS, 0, 9, "int32") == T.tvm_struct_get(Logits, 0, 9, "int32"), ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKS device_id violates packed ABI constraint"])
+        assert T.tvm_struct_get(CuSeqLenKS, 0, 10, "int32") == 2, ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKS device_type mismatch, expected cuda"])
+        assert seq_len == 0 or not T.isnullptr(CuSeqLenKS_1), ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKS data pointer is NULL"])
+        assert T.tvm_struct_get(CuSeqLenKE, 0, 5, "uint8") == T.uint8(0) and T.tvm_struct_get(CuSeqLenKE, 0, 6, "uint8") == T.uint8(32) and T.tvm_struct_get(CuSeqLenKE, 0, 7, "uint16") == T.uint16(1), ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKE dtype mismatch, expected int32"])
+        assert T.Cast("int32", clean_logits__Logits_shape_1[0]) == T.Cast("int32", clean_logits__CuSeqLenKE_shape_1[0]), ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKE shape[0] violates packed ABI constraint"])
+        assert T.if_then_else(T.isnullptr(clean_logits__CuSeqLenKE_strides), 1, T.Cast("int32", clean_logits__CuSeqLenKE_strides_1[0])) == 1 or seq_len == 1, ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKE strides[0] violates packed ABI constraint"])
+        assert T.uint64(0) == T.tvm_struct_get(CuSeqLenKE, 0, 8, "uint64"), ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKE byte_offset violates packed ABI constraint"])
+        assert T.tvm_struct_get(CuSeqLenKE, 0, 9, "int32") == T.tvm_struct_get(Logits, 0, 9, "int32"), ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKE device_id violates packed ABI constraint"])
+        assert T.tvm_struct_get(CuSeqLenKE, 0, 10, "int32") == 2, ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKE device_type mismatch, expected cuda"])
+        assert seq_len == 0 or not T.isnullptr(CuSeqLenKE_1), ("RuntimeError", ["kernel clean_logits_ input CuSeqLenKE data pointer is NULL"])
+        Logits_2 = T.decl_buffer((seq_len, seq_len_kv), data=Logits_1, strides=(seq_len_kv, 1))
+        CuSeqLenKS_2 = T.decl_buffer((seq_len,), "int32", data=CuSeqLenKS_1, strides=(1,))
+        CuSeqLenKE_2 = T.decl_buffer((seq_len,), "int32", data=CuSeqLenKE_1, strides=(1,))
+        T.call_packed("__tvm_set_device", 2, dev_id)
+        with T.attr(0, "compute_scope", "clean_logits__compute_"):
+            T.attr(T.bool(True), "tl.assume", "Buffer shape should be greater than or equal to 0: shape `seq_len_kv` from buffer `Logits`")
+            T.attr(T.bool(True), "tl.assume", "Buffer shape should be greater than or equal to 0: shape `seq_len` from buffer `Logits`, `CuSeqLenKS`, `CuSeqLenKE`")
+            T.call_packed("clean_logits__kernel", CuSeqLenKE_1, CuSeqLenKS_1, Logits_1, seq_len, seq_len_kv, seq_len, 512, 1, 1, 512)
+        return 0
+# from tvm.script import ir as I
+# from tvm.script import tirx as T
+
+@I.ir_module
+class Module:
+    @T.prim_func
+    def clean_logits__kernel(CuSeqLenKE: T.handle("int32", "global"), CuSeqLenKS: T.handle("int32", "global"), Logits: T.handle("float32", "global"), seq_len: T.int32, seq_len_kv: T.int32):
+        T.func_attr({"calling_conv": 2, "target": T.target({"arch": "sm_90a", "keys": ["cuda", "gpu"], "kind": "cuda", "max_num_threads": 1024, "tag": "", "thread_warp_size": 32}), "thread_extent": {"blockIdx.x": seq_len, "threadIdx.x": 512, "threadIdx.y": 1, "threadIdx.z": 1}, "tirx.is_global_func": T.bool(True), "tirx.kernel_launch_params": ["blockIdx.x", "threadIdx.x", "threadIdx.y", "threadIdx.z", "threadIdx.x"], "tirx.noalias": True, "tl.non_restrict_params": [], "tl.readonly_param_indices": [0, 1]})
+        T.attr(T.bool(True), "tl.assume", "Buffer shape should be greater than or equal to 0: shape `seq_len_kv` from buffer `Logits`")
+        T.attr(T.bool(True), "tl.assume", "Buffer shape should be greater than or equal to 0: shape `seq_len` from buffer `Logits`, `CuSeqLenKS`, `CuSeqLenKE`")
+        Logits_1 = T.decl_buffer((seq_len_kv * seq_len,), data=Logits)
+        CuSeqLenKE_1 = T.decl_buffer((seq_len,), "int32", data=CuSeqLenKE)
+        CuSeqLenKS_1 = T.decl_buffer((seq_len,), "int32", data=CuSeqLenKS)
+        bx = T.launch_thread("blockIdx.x", seq_len)
+        tx = T.launch_thread("threadIdx.x", 512)
+        ty = T.launch_thread("threadIdx.y", 1)
+        tz = T.launch_thread("threadIdx.z", 1)
+        v = T.launch_thread("threadIdx.x", 512)
+        cu_k_s: T.int32 = CuSeqLenKS_1[T.Cast("int64", bx)]
+        cu_k_e: T.int32 = CuSeqLenKE_1[T.Cast("int64", bx)]
+        for n_i, k_i in T.grid((seq_len_kv + 4095) // 4096, 8):
+            if n_i * 4096 + k_i * 512 + v < cu_k_s or cu_k_e <= n_i * 4096 + k_i * 512 + v:
+                if n_i * 4096 + k_i * 512 + v < seq_len_kv:
+                    Logits_1[T.Cast("int64", n_i) * T.int64(4096) + T.Cast("int64", k_i) * T.int64(512) + T.Cast("int64", bx) * T.Cast("int64", seq_len_kv) + T.Cast("int64", v)] = T.infinity("float32") * T.float32(-1.0)

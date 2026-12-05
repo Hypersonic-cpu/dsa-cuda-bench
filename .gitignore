@@ -1,0 +1,28 @@
+# CMake and local builds
+/build/
+/build-*/
+/cmake-build-*/
+/CMakeUserPresets.json
+/compile_commands.json
+*.o
+*.obj
+
+# Python code generation
+/.venv/
+__pycache__/
+*.py[cod]
+
+# Simulator, profiler, and local input artifacts
+/simout/
+/captures/
+*.sassir
+*.ncu-rep
+*.nsys-rep
+*.log
+/core
+/core.[0-9]*
+
+# Local editor files
+/.vscode/
+/.idea/
+*.swp

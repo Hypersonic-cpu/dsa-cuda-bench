@@ -1,0 +1,247 @@
+# from tvm.script import ir as I
+# from tvm.script import tirx as T
+
+@I.ir_module
+class Module:
+    @T.prim_func
+    def tl_topk_impl(self_handle: T.handle, args: T.handle, num_args: T.int32, result: T.handle("void", "global")) -> T.int32:
+        T.func_attr({"calling_conv": 1, "global_symbol": "__tvm_ffi_tl_topk_impl", "target": T.target({"keys": ["cpu"], "kind": "c", "tag": ""}), "thread_extent": {}, "tirx.is_entry_func": True, "tl.has_tma": T.bool(False), "tl.readonly_param_indices": [0, 1, 2, 3], "tma_descriptor_args": {}})
+        assert num_args == 4, ("RuntimeError", ["tl_topk_impl: num_args should be 4"])
+        assert not T.isnullptr(args), ("RuntimeError", ["tl_topk_impl: args pointer is NULL"])
+        input_type_index: T.int32 = T.tvm_struct_get(args, 0, 13, "int32")
+        assert input_type_index == 0 or input_type_index == 4 or input_type_index == 7 or 64 <= input_type_index, ("RuntimeError", ["kernel tl_topk_impl input input expected pointer or tensor handle"])
+        index_type_index: T.int32 = T.tvm_struct_get(args, 1, 13, "int32")
+        assert index_type_index == 0 or index_type_index == 4 or index_type_index == 7 or 64 <= index_type_index, ("RuntimeError", ["kernel tl_topk_impl input index expected pointer or tensor handle"])
+        starts_type_index: T.int32 = T.tvm_struct_get(args, 2, 13, "int32")
+        assert starts_type_index == 0 or starts_type_index == 4 or starts_type_index == 7 or 64 <= starts_type_index, ("RuntimeError", ["kernel tl_topk_impl input starts expected pointer or tensor handle"])
+        ends_type_index: T.int32 = T.tvm_struct_get(args, 3, 13, "int32")
+        assert ends_type_index == 0 or ends_type_index == 4 or ends_type_index == 7 or 64 <= ends_type_index, ("RuntimeError", ["kernel tl_topk_impl input ends expected pointer or tensor handle"])
+        input: T.handle = T.Select(input_type_index == 70, T.handle_add_byte_offset(T.tvm_struct_get(args, 0, 15, "handle"), 24), T.tvm_struct_get(args, 0, 15, "handle"))
+        index: T.handle = T.Select(index_type_index == 70, T.handle_add_byte_offset(T.tvm_struct_get(args, 1, 15, "handle"), 24), T.tvm_struct_get(args, 1, 15, "handle"))
+        starts: T.handle = T.Select(starts_type_index == 70, T.handle_add_byte_offset(T.tvm_struct_get(args, 2, 15, "handle"), 24), T.tvm_struct_get(args, 2, 15, "handle"))
+        ends: T.handle = T.Select(ends_type_index == 70, T.handle_add_byte_offset(T.tvm_struct_get(args, 3, 15, "handle"), 24), T.tvm_struct_get(args, 3, 15, "handle"))
+        tl_topk_impl_input_is_null: T.bool = T.isnullptr(input)
+        assert not tl_topk_impl_input_is_null, ("RuntimeError", ["tl_topk_impl.input is expected to have non-NULL pointer"])
+        tl_topk_impl_index_is_null: T.bool = T.isnullptr(index)
+        assert not tl_topk_impl_index_is_null, ("RuntimeError", ["tl_topk_impl.index is expected to have non-NULL pointer"])
+        tl_topk_impl_starts_is_null: T.bool = T.isnullptr(starts)
+        assert not tl_topk_impl_starts_is_null, ("RuntimeError", ["tl_topk_impl.starts is expected to have non-NULL pointer"])
+        tl_topk_impl_ends_is_null: T.bool = T.isnullptr(ends)
+        assert not tl_topk_impl_ends_is_null, ("RuntimeError", ["tl_topk_impl.ends is expected to have non-NULL pointer"])
+        tl_topk_impl_input_shape: T.handle("int64", "global") = T.tvm_struct_get(input, 0, 2, "handle")
+        tl_topk_impl_input_shape_1 = T.decl_buffer((2,), "int64", data=tl_topk_impl_input_shape)
+        tl_topk_impl_index_shape: T.handle("int64", "global") = T.tvm_struct_get(index, 0, 2, "handle")
+        tl_topk_impl_index_shape_1 = T.decl_buffer((2,), "int64", data=tl_topk_impl_index_shape)
+        tl_topk_impl_starts_shape: T.handle("int64", "global") = T.tvm_struct_get(starts, 0, 2, "handle")
+        tl_topk_impl_starts_shape_1 = T.decl_buffer((1,), "int64", data=tl_topk_impl_starts_shape)
+        tl_topk_impl_ends_shape: T.handle("int64", "global") = T.tvm_struct_get(ends, 0, 2, "handle")
+        tl_topk_impl_ends_shape_1 = T.decl_buffer((1,), "int64", data=tl_topk_impl_ends_shape)
+        assert T.tvm_struct_get(input, 0, 4, "int32") == 2, ("RuntimeError", ["kernel tl_topk_impl input input ndim mismatch, expected 2"])
+        assert T.bool(True), ("RuntimeError", ["Symbolic shape variable batch requires at least one non-null buffer among: tl_topk_impl.input, tl_topk_impl.index, tl_topk_impl.starts, tl_topk_impl.ends"])
+        batch: T.int32 = T.Cast("int32", tl_topk_impl_input_shape_1[0])
+        seq_len: T.int32 = T.Cast("int32", tl_topk_impl_input_shape_1[1])
+        tl_topk_impl_input_strides: T.handle("int64", "global") = T.tvm_struct_get(input, 0, 3, "handle")
+        tl_topk_impl_input_strides_1 = T.decl_buffer((2,), "int64", data=tl_topk_impl_input_strides)
+        dev_id: T.int32 = T.tvm_struct_get(input, 0, 9, "int32")
+        input_1: T.handle("float32", "global") = T.tvm_struct_get(input, 0, 1, "handle")
+        T.attr(input_1, "storage_alignment", 64)
+        assert T.tvm_struct_get(index, 0, 4, "int32") == 2, ("RuntimeError", ["kernel tl_topk_impl input index ndim mismatch, expected 2"])
+        tl_topk_impl_index_strides: T.handle("int64", "global") = T.tvm_struct_get(index, 0, 3, "handle")
+        tl_topk_impl_index_strides_1 = T.decl_buffer((2,), "int64", data=tl_topk_impl_index_strides)
+        index_1: T.handle("int32", "global") = T.tvm_struct_get(index, 0, 1, "handle")
+        T.attr(index_1, "storage_alignment", 64)
+        assert T.tvm_struct_get(starts, 0, 4, "int32") == 1, ("RuntimeError", ["kernel tl_topk_impl input starts ndim mismatch, expected 1"])
+        tl_topk_impl_starts_strides: T.handle("int64", "global") = T.tvm_struct_get(starts, 0, 3, "handle")
+        tl_topk_impl_starts_strides_1 = T.decl_buffer((1,), "int64", data=tl_topk_impl_starts_strides)
+        starts_1: T.handle("int32", "global") = T.tvm_struct_get(starts, 0, 1, "handle")
+        T.attr(starts_1, "storage_alignment", 64)
+        assert T.tvm_struct_get(ends, 0, 4, "int32") == 1, ("RuntimeError", ["kernel tl_topk_impl input ends ndim mismatch, expected 1"])
+        tl_topk_impl_ends_strides: T.handle("int64", "global") = T.tvm_struct_get(ends, 0, 3, "handle")
+        tl_topk_impl_ends_strides_1 = T.decl_buffer((1,), "int64", data=tl_topk_impl_ends_strides)
+        ends_1: T.handle("int32", "global") = T.tvm_struct_get(ends, 0, 1, "handle")
+        T.attr(ends_1, "storage_alignment", 64)
+        T.attr("default", "device_id", dev_id)
+        T.attr("default", "device_type", 2)
+        assert T.tvm_struct_get(input, 0, 5, "uint8") == T.uint8(2) and T.tvm_struct_get(input, 0, 6, "uint8") == T.uint8(32) and T.tvm_struct_get(input, 0, 7, "uint16") == T.uint16(1), ("RuntimeError", ["kernel tl_topk_impl input input dtype mismatch, expected float32"])
+        assert T.if_then_else(T.isnullptr(tl_topk_impl_input_strides), 1, T.Cast("int32", tl_topk_impl_input_strides_1[1])) == 1 or seq_len == 1, ("RuntimeError", ["kernel tl_topk_impl input input strides[1] violates packed ABI constraint"])
+        assert T.Cast("int32", tl_topk_impl_input_shape_1[1]) == T.if_then_else(T.isnullptr(tl_topk_impl_input_strides), 1, T.Cast("int32", tl_topk_impl_input_strides_1[0])) or T.Cast("int32", tl_topk_impl_input_shape_1[1]) == 0 or batch == 1, ("RuntimeError", ["kernel tl_topk_impl input input strides[0] violates packed ABI constraint"])
+        assert T.uint64(0) == T.tvm_struct_get(input, 0, 8, "uint64"), ("RuntimeError", ["kernel tl_topk_impl input input byte_offset violates packed ABI constraint"])
+        assert T.tvm_struct_get(input, 0, 10, "int32") == 2, ("RuntimeError", ["kernel tl_topk_impl input input device_type mismatch, expected cuda"])
+        assert batch == 0 or seq_len == 0 or not T.isnullptr(input_1), ("RuntimeError", ["kernel tl_topk_impl input input data pointer is NULL"])
+        assert T.tvm_struct_get(index, 0, 5, "uint8") == T.uint8(0) and T.tvm_struct_get(index, 0, 6, "uint8") == T.uint8(32) and T.tvm_struct_get(index, 0, 7, "uint16") == T.uint16(1), ("RuntimeError", ["kernel tl_topk_impl input index dtype mismatch, expected int32"])
+        assert T.Cast("int32", tl_topk_impl_input_shape_1[0]) == T.Cast("int32", tl_topk_impl_index_shape_1[0]), ("RuntimeError", ["kernel tl_topk_impl input index shape[0] violates packed ABI constraint"])
+        assert T.Cast("int32", tl_topk_impl_index_shape_1[1]) == 2048, ("RuntimeError", ["kernel tl_topk_impl input index shape[1] violates packed ABI constraint"])
+        assert T.if_then_else(T.isnullptr(tl_topk_impl_index_strides), 1, T.Cast("int32", tl_topk_impl_index_strides_1[1])) == 1, ("RuntimeError", ["kernel tl_topk_impl input index strides[1] violates packed ABI constraint"])
+        assert T.if_then_else(T.isnullptr(tl_topk_impl_index_strides), 1, T.Cast("int32", tl_topk_impl_index_strides_1[0])) == 2048 or batch == 1, ("RuntimeError", ["kernel tl_topk_impl input index strides[0] violates packed ABI constraint"])
+        assert T.uint64(0) == T.tvm_struct_get(index, 0, 8, "uint64"), ("RuntimeError", ["kernel tl_topk_impl input index byte_offset violates packed ABI constraint"])
+        assert T.tvm_struct_get(index, 0, 9, "int32") == T.tvm_struct_get(input, 0, 9, "int32"), ("RuntimeError", ["kernel tl_topk_impl input index device_id violates packed ABI constraint"])
+        assert T.tvm_struct_get(index, 0, 10, "int32") == 2, ("RuntimeError", ["kernel tl_topk_impl input index device_type mismatch, expected cuda"])
+        assert batch == 0 or not T.isnullptr(index_1), ("RuntimeError", ["kernel tl_topk_impl input index data pointer is NULL"])
+        assert T.tvm_struct_get(starts, 0, 5, "uint8") == T.uint8(0) and T.tvm_struct_get(starts, 0, 6, "uint8") == T.uint8(32) and T.tvm_struct_get(starts, 0, 7, "uint16") == T.uint16(1), ("RuntimeError", ["kernel tl_topk_impl input starts dtype mismatch, expected int32"])
+        assert T.Cast("int32", tl_topk_impl_input_shape_1[0]) == T.Cast("int32", tl_topk_impl_starts_shape_1[0]), ("RuntimeError", ["kernel tl_topk_impl input starts shape[0] violates packed ABI constraint"])
+        assert T.if_then_else(T.isnullptr(tl_topk_impl_starts_strides), 1, T.Cast("int32", tl_topk_impl_starts_strides_1[0])) == 1 or batch == 1, ("RuntimeError", ["kernel tl_topk_impl input starts strides[0] violates packed ABI constraint"])
+        assert T.uint64(0) == T.tvm_struct_get(starts, 0, 8, "uint64"), ("RuntimeError", ["kernel tl_topk_impl input starts byte_offset violates packed ABI constraint"])
+        assert T.tvm_struct_get(starts, 0, 9, "int32") == T.tvm_struct_get(input, 0, 9, "int32"), ("RuntimeError", ["kernel tl_topk_impl input starts device_id violates packed ABI constraint"])
+        assert T.tvm_struct_get(starts, 0, 10, "int32") == 2, ("RuntimeError", ["kernel tl_topk_impl input starts device_type mismatch, expected cuda"])
+        assert batch == 0 or not T.isnullptr(starts_1), ("RuntimeError", ["kernel tl_topk_impl input starts data pointer is NULL"])
+        assert T.tvm_struct_get(ends, 0, 5, "uint8") == T.uint8(0) and T.tvm_struct_get(ends, 0, 6, "uint8") == T.uint8(32) and T.tvm_struct_get(ends, 0, 7, "uint16") == T.uint16(1), ("RuntimeError", ["kernel tl_topk_impl input ends dtype mismatch, expected int32"])
+        assert T.Cast("int32", tl_topk_impl_input_shape_1[0]) == T.Cast("int32", tl_topk_impl_ends_shape_1[0]), ("RuntimeError", ["kernel tl_topk_impl input ends shape[0] violates packed ABI constraint"])
+        assert T.if_then_else(T.isnullptr(tl_topk_impl_ends_strides), 1, T.Cast("int32", tl_topk_impl_ends_strides_1[0])) == 1 or batch == 1, ("RuntimeError", ["kernel tl_topk_impl input ends strides[0] violates packed ABI constraint"])
+        assert T.uint64(0) == T.tvm_struct_get(ends, 0, 8, "uint64"), ("RuntimeError", ["kernel tl_topk_impl input ends byte_offset violates packed ABI constraint"])
+        assert T.tvm_struct_get(ends, 0, 9, "int32") == T.tvm_struct_get(input, 0, 9, "int32"), ("RuntimeError", ["kernel tl_topk_impl input ends device_id violates packed ABI constraint"])
+        assert T.tvm_struct_get(ends, 0, 10, "int32") == 2, ("RuntimeError", ["kernel tl_topk_impl input ends device_type mismatch, expected cuda"])
+        assert batch == 0 or not T.isnullptr(ends_1), ("RuntimeError", ["kernel tl_topk_impl input ends data pointer is NULL"])
+        input_2 = T.decl_buffer((batch, seq_len), data=input_1, strides=(seq_len, 1))
+        index_2 = T.decl_buffer((batch, 2048), "int32", data=index_1, strides=(2048, 1))
+        starts_2 = T.decl_buffer((batch,), "int32", data=starts_1, strides=(1,))
+        ends_2 = T.decl_buffer((batch,), "int32", data=ends_1, strides=(1,))
+        T.call_packed("__tvm_set_device", 2, dev_id)
+        with T.attr(0, "compute_scope", "tl_topk_impl_compute_"):
+            T.attr(T.bool(True), "tl.assume", "Buffer shape should be greater than or equal to 0: shape `seq_len` from buffer `input`")
+            T.attr(T.bool(True), "tl.assume", "Buffer shape should be greater than or equal to 0: shape `batch` from buffer `input`, `index`, `starts`, `ends`")
+            T.call_packed("tl_topk_impl_kernel", ends_1, index_1, input_1, starts_1, batch, seq_len, batch, 1024, 1, 1, 33840)
+        return 0
+# from tvm.script import ir as I
+# from tvm.script import tirx as T
+
+@I.ir_module
+class Module:
+    @T.prim_func
+    def tl_topk_impl_kernel(ends: T.handle("int32", "global"), index: T.handle("int32", "global"), input: T.handle("float32", "global"), starts: T.handle("int32", "global"), batch: T.int32, seq_len: T.int32):
+        T.func_attr({"calling_conv": 2, "dyn_shared_memory_buf": 33840, "target": T.target({"arch": "sm_90a", "keys": ["cuda", "gpu"], "kind": "cuda", "max_num_threads": 1024, "tag": "", "thread_warp_size": 32}), "thread_extent": {"blockIdx.x": batch, "threadIdx.x": 1024, "threadIdx.y": 1, "threadIdx.z": 1}, "tirx.is_global_func": T.bool(True), "tirx.kernel_launch_params": ["blockIdx.x", "threadIdx.x", "threadIdx.y", "threadIdx.z", "tirx.use_dyn_shared_memory"], "tirx.noalias": True, "tl.non_restrict_params": [], "tl.readonly_param_indices": [0, 2, 3]})
+        T.attr(T.bool(True), "tl.assume", "Buffer shape should be greater than or equal to 0: shape `seq_len` from buffer `input`")
+        T.attr(T.bool(True), "tl.assume", "Buffer shape should be greater than or equal to 0: shape `batch` from buffer `input`, `index`, `starts`, `ends`")
+        index_1 = T.decl_buffer((batch * 2048,), "int32", data=index)
+        input_1 = T.decl_buffer((seq_len * batch,), data=input)
+        ends_1 = T.decl_buffer((batch,), "int32", data=ends)
+        starts_1 = T.decl_buffer((batch,), "int32", data=starts)
+        bx = T.launch_thread("blockIdx.x", batch)
+        buf_dyn_shmem = T.alloc_buffer((33840,), "uint8", scope="shared.dyn")
+        s_histogram: T.handle("int32", "shared.dyn") = T.handle_add_byte_offset(buf_dyn_shmem.data, 0)
+        s_num_input: T.handle("int32", "shared.dyn") = T.handle_add_byte_offset(buf_dyn_shmem.data, 1040)
+        s_threshold_bin_id: T.handle("int32", "shared.dyn") = T.handle_add_byte_offset(buf_dyn_shmem.data, 1056)
+        s_input_idx: T.handle("int32", "shared.dyn") = T.handle_add_byte_offset(buf_dyn_shmem.data, 1072)
+        l_new_topk = T.alloc_buffer((1,), "int32", scope="local.var")
+        l_start_idx = T.alloc_buffer((1,), "int32", scope="local.var")
+        l_end_idx = T.alloc_buffer((1,), "int32", scope="local.var")
+        l_val = T.alloc_buffer((1,), "int32", scope="local.var")
+        l_threshold_bin_id = T.alloc_buffer((1,), "int32", scope="local.var")
+        l_bin_id32 = T.alloc_buffer((1,), "int32", scope="local.var")
+        pos = T.alloc_buffer((1,), "int32", scope="local.var")
+        l_start_pos = T.alloc_buffer((1,), "int32", scope="local.var")
+        l_num_input = T.alloc_buffer((1,), "int32", scope="local.var")
+        l_out_pos = T.alloc_buffer((1,), "int32", scope="local.var")
+        tx = T.launch_thread("threadIdx.x", 1024)
+        ty = T.launch_thread("threadIdx.y", 1)
+        tz = T.launch_thread("threadIdx.z", 1)
+        s_threshold_bin_id_1 = T.decl_buffer((1,), "int32", data=s_threshold_bin_id, scope="shared.dyn")
+        s_histogram_1 = T.decl_buffer((257,), "int32", data=s_histogram, scope="shared.dyn")
+        s_num_input_1 = T.decl_buffer((2,), "int32", data=s_num_input, scope="shared.dyn")
+        s_input_idx_1 = T.decl_buffer((8192,), "int32", data=s_input_idx, scope="shared.dyn")
+        l_threshold_bin_id_1 = T.decl_buffer((1,), "int32", data=l_threshold_bin_id.data, scope="local.var")
+        l_new_topk_1 = T.decl_buffer((1,), "int32", data=l_new_topk.data, scope="local.var")
+        l_bin_id32_1 = T.decl_buffer((1,), "int32", data=l_bin_id32.data, scope="local.var")
+        l_val_1 = T.decl_buffer((1,), "int32", data=l_val.data, scope="local.var")
+        l_start_idx_1 = T.decl_buffer((1,), "int32", data=l_start_idx.data, scope="local.var")
+        l_end_idx_1 = T.decl_buffer((1,), "int32", data=l_end_idx.data, scope="local.var")
+        pos_1 = T.decl_buffer((1,), "int32", data=pos.data, scope="local.var")
+        l_new_topk_1[0] = 2048
+        l_start_idx_1[0] = starts_1[T.Cast("int64", bx)]
+        l_end_idx_1[0] = ends_1[T.Cast("int64", bx)]
+        if tx < 257:
+            s_histogram_1[tx] = 0
+        if tx < 1:
+            s_num_input_1[0] = 0
+            s_threshold_bin_id_1[0] = 0
+        T.tvm_storage_sync("shared")
+        for s, j in T.grid((seq_len + 4095) // 4096, 4):
+            if s * 4096 + tx * 4 + j < l_end_idx_1[0] and l_start_idx_1[0] <= s * 4096 + tx * 4 + j and s * 4096 + tx * 4 + j < seq_len:
+                T.atomic_add_elem_op(T.tvm_access_ptr(T.type_annotation("int32"), s_histogram, T.Cast("int32", T.shift_right(T.if_then_else(input_1[T.Cast("int64", s) * T.int64(4096) + T.Cast("int64", tx) * T.int64(4) + T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", j)] < T.float32(0.0), T.bitwise_and(T.bitwise_not(T.reinterpret("uint16", T.Cast("float16", input_1[T.Cast("int64", s) * T.int64(4096) + T.Cast("int64", tx) * T.int64(4) + T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", j)]))), T.uint16(65535)), T.bitwise_or(T.reinterpret("uint16", T.Cast("float16", input_1[T.Cast("int64", s) * T.int64(4096) + T.Cast("int64", tx) * T.int64(4) + T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", j)])), T.uint16(32768))), T.uint16(8))), 1, 3), 1)
+        T.tvm_storage_sync("shared")
+        if tx < 256:
+            for i in range(8):
+                T.tvm_storage_sync("shared", 3, 256)
+                if tx + T.shift_left(1, i) < 256:
+                    l_val_1[0] = s_histogram_1[tx] + s_histogram_1[tx + T.shift_left(1, i)]
+                T.tvm_storage_sync("shared", 3, 256)
+                if tx + T.shift_left(1, i) < 256:
+                    s_histogram_1[tx] = l_val_1[0]
+            T.tvm_storage_sync("shared", 3, 256)
+            if l_new_topk_1[0] <= s_histogram_1[tx] and s_histogram_1[tx + 1] < l_new_topk_1[0]:
+                s_threshold_bin_id_1[0] = tx
+        T.tvm_storage_sync("shared")
+        l_threshold_bin_id_1[0] = s_threshold_bin_id_1[0]
+        l_new_topk_1[0] = l_new_topk_1[0] - s_histogram_1[T.Cast("int64", l_threshold_bin_id_1[T.int64(0)]) + T.int64(1)]
+        T.tvm_storage_sync("shared")
+        for s in range((seq_len + 4095) // 4096):
+            T.tvm_storage_sync("shared")
+            for j in range(4):
+                if s * 4096 + tx * 4 + j < l_end_idx_1[0] and l_start_idx_1[0] <= s * 4096 + tx * 4 + j and s * 4096 + tx * 4 + j < seq_len:
+                    l_bin_id32_1[0] = T.Cast("int32", T.shift_right(T.if_then_else(input_1[T.Cast("int64", s) * T.int64(4096) + T.Cast("int64", tx) * T.int64(4) + T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", j)] < T.float32(0.0), T.bitwise_and(T.bitwise_not(T.reinterpret("uint16", T.Cast("float16", input_1[T.Cast("int64", s) * T.int64(4096) + T.Cast("int64", tx) * T.int64(4) + T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", j)]))), T.uint16(65535)), T.bitwise_or(T.reinterpret("uint16", T.Cast("float16", input_1[T.Cast("int64", s) * T.int64(4096) + T.Cast("int64", tx) * T.int64(4) + T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", j)])), T.uint16(32768))), T.uint16(8)))
+                if s * 4096 + tx * 4 + j < l_end_idx_1[0] and l_start_idx_1[0] <= s * 4096 + tx * 4 + j and s * 4096 + tx * 4 + j < seq_len:
+                    if l_threshold_bin_id_1[0] < l_bin_id32_1[0]:
+                        pos_1[0] = T.atomic_add_ret_elem_op(T.tvm_access_ptr(T.type_annotation("int32"), s_histogram, T.Cast("int64", l_bin_id32_1[T.int64(0)]) + T.int64(1), 1, 3), 1)
+                        if 0 <= pos_1[0]:
+                            if pos_1[0] < 2048:
+                                index_1[T.Cast("int64", bx) * T.int64(2048) + T.Cast("int64", pos_1[T.int64(0)])] = s * 4096 + tx * 4 + j
+                    else:
+                        if l_bin_id32_1[0] == l_threshold_bin_id_1[0] and 0 < l_new_topk_1[0]:
+                            pos_1[0] = T.atomic_add_ret_elem_op(T.tvm_access_ptr(T.type_annotation("int32"), s_num_input, 0, 1, 3), 1)
+                        if l_bin_id32_1[0] == l_threshold_bin_id_1[0] and 0 < l_new_topk_1[0]:
+                            s_input_idx_1[pos_1[T.int64(0)]] = s * 4096 + tx * 4 + j
+        for round in range(4):
+            l_num_input_1 = T.decl_buffer((1,), "int32", data=l_num_input.data, scope="local.var")
+            l_start_pos_1 = T.decl_buffer((1,), "int32", data=l_start_pos.data, scope="local.var")
+            if l_new_topk_1[0] <= 0:
+                T.break_loop()
+            l_start_pos_1[0] = 2048 - l_new_topk_1[0]
+            T.tvm_storage_sync("shared")
+            if tx < 257:
+                s_histogram_1[tx] = 0
+            if tx == 0:
+                s_num_input_1[T.bitwise_xor(round % 2, 1)] = 0
+            T.tvm_storage_sync("shared")
+            l_num_input_1[0] = s_num_input_1[round % 2]
+            for s in range((l_num_input_1[0] + 1023) // 1024):
+                if s * 1024 + tx < l_num_input_1[0]:
+                    l_bin_id32_1[0] = T.Cast("int32", T.bitwise_and(T.shift_right(T.if_then_else(T.if_then_else(0 <= s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] and s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] < seq_len, input_1[T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)])], T.float32(0.0)) < T.float32(0.0), T.bitwise_and(T.bitwise_not(T.reinterpret("uint32", T.if_then_else(0 <= s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] and s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] < seq_len, input_1[T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)])], T.float32(0.0)))), T.uint32(4294967295)), T.bitwise_or(T.reinterpret("uint32", T.if_then_else(0 <= s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] and s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] < seq_len, input_1[T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)])], T.float32(0.0))), T.uint32(2147483648))), T.Cast("uint32", 24 - round * 8)), T.uint32(255)))
+                if s * 1024 + tx < l_num_input_1[0]:
+                    T.atomic_add_elem_op(T.tvm_access_ptr(T.type_annotation("int32"), s_histogram, l_bin_id32_1[T.int64(0)], 1, 3), 1)
+            T.tvm_storage_sync("shared")
+            if tx < 256:
+                for i in range(8):
+                    T.tvm_storage_sync("shared", 3, 256)
+                    if tx + T.shift_left(1, i) < 256:
+                        l_val_1[0] = s_histogram_1[tx] + s_histogram_1[tx + T.shift_left(1, i)]
+                    T.tvm_storage_sync("shared", 3, 256)
+                    if tx + T.shift_left(1, i) < 256:
+                        s_histogram_1[tx] = l_val_1[0]
+                T.tvm_storage_sync("shared", 3, 256)
+                if l_new_topk_1[0] <= s_histogram_1[tx] and s_histogram_1[tx + 1] < l_new_topk_1[0]:
+                    s_threshold_bin_id_1[0] = tx
+            T.tvm_storage_sync("shared")
+            l_threshold_bin_id_1[0] = s_threshold_bin_id_1[0]
+            l_new_topk_1[0] = l_new_topk_1[0] - s_histogram_1[T.Cast("int64", l_threshold_bin_id_1[T.int64(0)]) + T.int64(1)]
+            T.tvm_storage_sync("shared")
+            for s in range((l_num_input_1[0] + 1023) // 1024):
+                l_out_pos_1 = T.decl_buffer((1,), "int32", data=l_out_pos.data, scope="local.var")
+                T.tvm_storage_sync("shared")
+                if s * 1024 + tx < l_num_input_1[0]:
+                    l_bin_id32_1[0] = T.Cast("int32", T.bitwise_and(T.shift_right(T.if_then_else(T.if_then_else(0 <= s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] and s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] < seq_len, input_1[T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)])], T.float32(0.0)) < T.float32(0.0), T.bitwise_and(T.bitwise_not(T.reinterpret("uint32", T.if_then_else(0 <= s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] and s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] < seq_len, input_1[T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)])], T.float32(0.0)))), T.uint32(4294967295)), T.bitwise_or(T.reinterpret("uint32", T.if_then_else(0 <= s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] and s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)] < seq_len, input_1[T.Cast("int64", bx) * T.Cast("int64", seq_len) + T.Cast("int64", s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)])], T.float32(0.0))), T.uint32(2147483648))), T.Cast("uint32", 24 - round * 8)), T.uint32(255)))
+                if s * 1024 + tx < l_num_input_1[0]:
+                    if l_threshold_bin_id_1[0] < l_bin_id32_1[0]:
+                        pos_1[0] = T.atomic_add_ret_elem_op(T.tvm_access_ptr(T.type_annotation("int32"), s_histogram, T.Cast("int64", l_bin_id32_1[T.int64(0)]) + T.int64(1), 1, 3), 1) + l_start_pos_1[0]
+                        if 0 <= pos_1[0]:
+                            if pos_1[0] < 2048:
+                                index_1[T.Cast("int64", bx) * T.int64(2048) + T.Cast("int64", pos_1[T.int64(0)])] = s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)]
+                    else:
+                        if l_bin_id32_1[0] == l_threshold_bin_id_1[0] and 0 < l_new_topk_1[0]:
+                            if round == 3:
+                                l_out_pos_1[0] = T.atomic_add_ret_elem_op(T.tvm_access_ptr(T.type_annotation("int32"), s_histogram, T.Cast("int64", l_bin_id32_1[T.int64(0)]) + T.int64(1), 1, 3), 1) + l_start_pos_1[0]
+                                if l_out_pos_1[0] < 2048:
+                                    if 0 <= l_out_pos_1[0]:
+                                        if l_out_pos_1[0] < 2048:
+                                            index_1[T.Cast("int64", bx) * T.int64(2048) + T.Cast("int64", l_out_pos_1[T.int64(0)])] = s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)]
+                            else:
+                                pos_1[0] = T.atomic_add_ret_elem_op(T.tvm_access_ptr(T.type_annotation("int32"), s_num_input, T.bitwise_xor(round % 2, 1), 1, 3), 1)
+                                s_input_idx_1[T.bitwise_xor(T.Cast("int64", round) % T.int64(2), T.int64(1)) * T.int64(4096) + T.Cast("int64", pos_1[T.int64(0)])] = s_input_idx_1[T.Cast("int64", round) % T.int64(2) * T.int64(4096) + T.Cast("int64", s) * T.int64(1024) + T.Cast("int64", tx)]

@@ -1,0 +1,103 @@
+{
+  "upstream": {
+    "tilelang_version": "0.1.15",
+    "tilelang_commit": "a35f8ddf45eba16c21211ec8822d56ce5363036f",
+    "tvm_commit": "4211874e9e4b8770fd20ad0d98ab80afd1df5028",
+    "cutlass_commit": "b2dd65dc864e09688245b316ac46c4a6cd07e15c"
+  },
+  "profile": {
+    "target": "sm_90a",
+    "index_heads": 64,
+    "index_dim": 128,
+    "mla_heads": 128,
+    "latent_dim": 512,
+    "rope_dim": 64,
+    "kv_groups": 1,
+    "kv_stride": 1,
+    "topk": 2048
+  },
+  "patches": {
+    "sparse_mla_lse.patch": "f5e82e96623bba4c17a402199932880012215aaf70feb723d9e0102da26eac3d"
+  },
+  "kernels": {
+    "indexer": {
+      "symbol": "mqa_attn_return_logits_kernel",
+      "grid": [
+        "(seq_len + 1) // 2",
+        "1",
+        "1"
+      ],
+      "block": [
+        "640",
+        "1",
+        "1"
+      ],
+      "dynamic_shared_bytes": 116736,
+      "pass_config": {
+        "PassConfigKey.TL_ENABLE_FAST_MATH": true
+      },
+      "nvcc_options": [
+        "--use_fast_math"
+      ],
+      "sha256": "8279999a1cd9366da54588aa655122e3af58d36183b28c1248deb968b2011c15"
+    },
+    "clean_logits": {
+      "symbol": "clean_logits__kernel",
+      "grid": [
+        "seq_len",
+        "1",
+        "1"
+      ],
+      "block": [
+        "512",
+        "1",
+        "1"
+      ],
+      "dynamic_shared_bytes": null,
+      "pass_config": {},
+      "nvcc_options": [],
+      "sha256": "48b0ca94f71ee63d1f60220c1f7460ae20bcac0547ed73909a9eca4e55626fd5"
+    },
+    "topk": {
+      "symbol": "tl_topk_impl_kernel",
+      "grid": [
+        "batch",
+        "1",
+        "1"
+      ],
+      "block": [
+        "1024",
+        "1",
+        "1"
+      ],
+      "dynamic_shared_bytes": 33840,
+      "pass_config": {
+        "PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC": true
+      },
+      "nvcc_options": [],
+      "sha256": "202db890dc245c6346aaabbe8823be1a9083f36781c1e6788b0957a05c96cb75"
+    },
+    "sparse_mla": {
+      "symbol": "sparse_mla_fwd_kernel",
+      "grid": [
+        "seq_len * 2",
+        "batch",
+        "1"
+      ],
+      "block": [
+        "384",
+        "1",
+        "1"
+      ],
+      "dynamic_shared_bytes": 229632,
+      "pass_config": {
+        "PassConfigKey.TL_ENABLE_FAST_MATH": true
+      },
+      "nvcc_options": [
+        "--use_fast_math"
+      ],
+      "sha256": "a0f139fc02e93d8e6e06b7acdd785f5b0d3b5e24f944e2b73cc7844e813b74bf"
+    }
+  },
+  "abi_sha256": "dcf4063e31b582d157b39b305b9370ecaa42248bcf95b69db2e6792c01bd0c77"
+}
