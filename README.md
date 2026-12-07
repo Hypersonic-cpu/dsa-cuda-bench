@@ -39,11 +39,20 @@ of each query must contain at least 2048 keys. The timer includes all four
 launches and the upstream selector-buffer zero initialization. Input
 preparation and validation run outside the timed region.
 
-Synthetic inputs are deterministic for a given seed. Eight disjoint scale
-groups bound the first Radix Top-K threshold bucket to the upstream capacity of
-4096 entries. The groups shape index locality, so measurements characterize
-this synthetic input distribution. `--mode consumer-only` uses a diagnostic
-selector fixture and reports the mode alongside the timing.
+The synthetic Indexer input follows the pinned TileLang example. Q and K
+are standard-normal BF16 values and head weights are standard-normal FP32
+values. Q is cast directly to E4M3FN. Each K row is scaled by
+`max(max(abs(K)), 1e-4) / 448` before conversion to E4M3FN, with the scale
+passed to the Indexer. `--seed` gives repeatable inputs with the same
+benchmark build. The C++ generator uses a different random stream from PyTorch.
+
+Before any Top-K launch in full mode, one untimed Indexer/Clean pass checks
+the first radix threshold bucket using the actual FP32 logits and the
+selector's FP16 binning. The report lists the size for each query in query
+order, the maximum, and a histogram in `size:query_count` format. The
+benchmark exits with an error if any bucket exceeds 4096 entries. This applies
+to synthetic and captured inputs. Per-kernel profiles also show the untimed
+preflight launches. `--mode consumer-only` uses a diagnostic selector fixture.
 
 `--validate` checks every selector for bounds and uniqueness. In full mode it
 also checks the masked logit range and Top-K score threshold on every row, then
@@ -70,8 +79,7 @@ contiguous tensors next to the manifest.
 | `mla_kv.bin` | `[1,L,1,576]` | BF16 |
 
 The executable derives the causal ranges and Q-start buffer from the
-position. Full-mode captures support at most 4096 valid keys per query until
-the actual threshold bucket size can be verified for arbitrary data.
+position.
 
 ## Regenerate CUDA
 

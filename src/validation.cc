@@ -1,11 +1,14 @@
 #include "dsa_types.h"
 
+#include <cuda_fp16.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <map>
 
 namespace dsa {
 namespace {
@@ -72,6 +75,52 @@ void check_attention(const HostInputs& host, const int32_t* row, const uint16_t*
 }
 
 }  // namespace
+
+void check_topk_buckets(const Shape& shape, const HostInputs& host,
+                        const std::vector<float>& logits) {
+    std::vector<int> sizes(shape.queries);
+    std::map<int, int> distribution;
+    for (int q = 0; q < shape.queries; ++q) {
+        std::array<int, 256> histogram{};
+        const auto* row = logits.data() + size_t(q) * shape.keys;
+        for (int key = host.starts[q]; key < host.ends[q]; ++key) {
+            const float score = row[key];
+            if (!std::isfinite(score))
+                throw std::runtime_error("Non-finite Indexer logit at query " +
+                                         std::to_string(q) + ", key " + std::to_string(key));
+            // Match convert_to_uint16 in the upstream Radix Top-K. Use the
+            // FP32 comparison for the sign rule, including for FP16 underflow.
+            const uint16_t bits = __half_as_ushort(__float2half_rn(score));
+            const uint16_t ordered = score < 0 ? uint16_t(~bits) : uint16_t(bits | 0x8000);
+            ++histogram[ordered >> 8];
+        }
+        int remaining = topk;
+        for (auto bin = histogram.rbegin(); bin != histogram.rend(); ++bin) {
+            if (*bin >= remaining) {
+                sizes[q] = *bin;
+                break;
+            }
+            remaining -= *bin;
+        }
+        ++distribution[sizes[q]];
+    }
+
+    const auto largest = std::max_element(sizes.begin(), sizes.end());
+    std::cout << "topk_threshold_bucket_max=" << *largest
+              << " capacity=" << bucket_capacity << " per_query=[";
+    for (int q = 0; q < shape.queries; ++q)
+        std::cout << (q ? "," : "") << sizes[q];
+    std::cout << "] histogram={";
+    for (const auto& [size, count] : distribution)
+        std::cout << (size == distribution.begin()->first ? "" : ",") << size << ':' << count;
+    std::cout << '}' << std::endl;
+
+    if (*largest > bucket_capacity)
+        throw std::runtime_error("Radix Top-K threshold bucket overflow at query " +
+                                 std::to_string(largest - sizes.begin()) + ": " +
+                                 std::to_string(*largest) + " candidates exceed capacity " +
+                                 std::to_string(bucket_capacity));
+}
 
 void validate(const Shape& shape, const HostInputs& host,
               const std::vector<float>& logits, const std::vector<int32_t>& indices,

@@ -89,7 +89,7 @@ Options parse(int argc, char** argv) {
     }
 
     auto& [queries, keys, first] = options.shape;
-    if (queries < 2 || queries % 2 || queries > keys || keys < topk || keys > 8 * bucket_capacity)
+    if (queries < 2 || queries % 2 || queries > keys || keys < topk || keys > 32768)
         throw std::invalid_argument("Require even q-len >= 2, q-len <= kv-len and 2048 <= kv-len <= 32768");
     if (first == -1)
         first = keys - queries;
@@ -100,9 +100,6 @@ Options parse(int argc, char** argv) {
     if ((input == "synthetic" && !options.capture.empty()) ||
         (input == "capture" && options.capture.empty()))
         throw std::invalid_argument("--input-file is required for capture input");
-    if (!options.capture.empty() && !options.consumer_only && first + queries > bucket_capacity)
-        throw std::invalid_argument("Captured input has more than 4096 valid keys in a row. "
-                                    "The upstream Top-K workspace cannot safely handle arbitrary buckets above that size.");
     return options;
 }
 
@@ -201,6 +198,17 @@ void run(const Options& options) {
                       logits.data(), indices.data(), output.data(), lse.data()};
     Stream stream;
     const auto maps = prepare_launch(io, options.consumer_only);
+    // Read the actual GPU scores once before any Top-K launch. The Indexer
+    // and its immutable inputs are the same for preflight and every iteration.
+    if (full) {
+        launch_indexer(io, maps, stream.handle);
+        launch_clean_logits(io, stream.handle);
+        check_cuda(cudaStreamSynchronize(stream.handle), "synchronize Top-K preflight");
+        std::cout << "topk_preflight input=" << (options.capture.empty() ? "synthetic" : "capture")
+                  << " q_len=" << shape.queries << " kv_len=" << shape.keys
+                  << " q_start=" << shape.first_query << " seed=" << options.seed << '\n';
+        check_topk_buckets(shape, host, logits.download());
+    }
     auto iteration = [&] {
         if (full) {
             launch_indexer(io, maps, stream.handle);

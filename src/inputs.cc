@@ -1,5 +1,9 @@
 #include "dsa_types.h"
 
+#include <cuda_fp8.h>
+
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <filesystem>
@@ -12,16 +16,25 @@ namespace {
 class Random {
 public:
     explicit Random(uint32_t seed) : engine_(seed) {}
-    uint32_t bits() { return engine_(); }
-    float uniform() { return static_cast<float>(bits() >> 8) * 0x1p-24f; }
+    float uniform() { return static_cast<float>(engine_() >> 8) * 0x1p-24f; }
+    float normal() { return normal_(engine_); }
 
 private:
     std::mt19937 engine_;
+    std::normal_distribution<float> normal_;
 };
 
 uint16_t bf16(float value) {
     auto bits = std::bit_cast<uint32_t>(value);
     return static_cast<uint16_t>((bits + 0x7fffu + ((bits >> 16) & 1u)) >> 16);
+}
+
+float round_to_bf16(float value) {
+    return std::bit_cast<float>(uint32_t(bf16(value)) << 16);
+}
+
+uint8_t e4m3(float value) {
+    return __nv_cvt_float_to_fp8(value, __NV_NOSAT, __NV_E4M3);
 }
 
 void set_ranges(HostInputs& input, const Shape& shape) {
@@ -56,20 +69,24 @@ HostInputs make_synthetic(const Shape& shape, uint32_t seed) {
     input.mla_kv.resize(size_t(shape.keys) * qk_dim);
     set_ranges(input, shape);
 
-    // E4M3 values in [1, 2]. Positive head weights sum to one, so the
-    // unscaled score is in [128, 512] for every query and key.
-    for (auto* values : {&input.index_q, &input.index_k})
-        for (auto& value : *values)
-            value = 0x38u + random.bits() % 9;
+    // TileLang's indexer casts BF16 Q directly and scales BF16 K per token.
+    for (auto& value : input.index_q)
+        value = e4m3(round_to_bf16(random.normal()));
+    for (int key = 0; key < shape.keys; ++key) {
+        std::array<float, index_dim> row;
+        float amax = 1e-4f;
+        for (auto& value : row) {
+            value = round_to_bf16(random.normal());
+            amax = std::max(amax, std::abs(value));
+        }
+        const float scale = amax / 448.0f;
+        input.key_scale[key] = scale;
+        const float inverse_scale = 1.0f / scale;
+        for (int d = 0; d < index_dim; ++d)
+            input.index_k[size_t(key) * index_dim + d] = e4m3(row[d] * inverse_scale);
+    }
     for (auto& weight : input.weights)
-        weight = 1.0f / index_heads;
-
-    // Adjacent scale groups have disjoint first-pass radix bins. Each group
-    // contains at most ceil(L/8) tokens, bounding the upstream bucket size.
-    for (int key = 0; key < shape.keys; ++key)
-        input.key_scale[key] = std::ldexp(1.0f + 0.25f * random.uniform(), (key % 8) * 3 - 15);
-    for (size_t i = input.key_scale.size(); i > 1; --i)
-        std::swap(input.key_scale[i - 1], input.key_scale[random.bits() % i]);
+        weight = random.normal();
 
     for (auto* values : {&input.mla_q, &input.mla_kv})
         for (auto& value : *values)

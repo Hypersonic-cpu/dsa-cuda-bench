@@ -62,7 +62,9 @@ struct Pipeline {
 };
 
 HostInputs make_synthetic(const Shape& shape, uint32_t seed);
-HostInputs read_capture(const Shape& shape, const std::string& directory);
+HostInputs read_capture(const Shape& shape, const std::string& manifest_file);
+void check_topk_buckets(const Shape& shape, const HostInputs& host,
+                        const std::vector<float>& logits);
 void validate(const Shape& shape, const HostInputs& host,
               const std::vector<float>& logits, const std::vector<int32_t>& indices,
               const std::vector<uint16_t>& output, const std::vector<float>& lse);
