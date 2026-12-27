@@ -1,12 +1,15 @@
-# CUDA headers
+# Upstream CUDA dependencies
 
-The TileLang 0.1.15 Linux wheel supplies these unmodified include dependencies
-for the SM90a generated CUDA, except for two `inline` qualifiers in
-`tl_templates/cuda/debug.h`. The qualifiers let several generated translation
-units link together; neither debug helper is called by these kernels.
+Run `./scripts/init_deps.sh` after cloning or changing revisions. The parent
+repository pins TileLang and FlashMLA through Git submodules. Each upstream
+repository pins its own CUTLASS submodule. TVM is supplied by the TileLang
+wheel for regeneration and its source checkout is optional.
 
-The pinned TileLang checkout records CUTLASS and TVM revisions in
-[`codegen/upstream.lock.json`](../codegen/upstream.lock.json). This directory
-contains the TileLang and CUTLASS header dependencies reported by NVCC 12.8 on
-Linux x86-64, along with their upstream licenses. TVM is needed only during
-generation and is supplied by the TileLang wheel.
+Use `git submodule status --recursive` to inspect the revisions. A leading
+minus for TileLang's TVM checkout is expected with the minimal setup.
+When updating TileLang, update `codegen/upstream.lock.json` and regenerate
+the CUDA sources as described in the main README.
+
+CMake applies `codegen/patches/cuda_build.patch` in the build tree. It makes
+two TileLang debug helpers inline for linking and uses PTX mapa for the
+FlashMLA two-CTA peer address. Neither checkout needs local edits.

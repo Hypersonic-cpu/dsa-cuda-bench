@@ -65,6 +65,7 @@ struct Pipeline {
     float* lse;
 };
 
+std::vector<uint8_t> pack_flash_kv(HostInputs& host);
 HostInputs make_synthetic(const Shape& shape, uint32_t seed);
 HostInputs read_capture(const Shape& shape, const std::string& manifest_file);
 void check_topk_buckets(const Shape& shape, const HostInputs& host,

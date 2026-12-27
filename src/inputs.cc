@@ -1,4 +1,5 @@
 #include "dsa_types.h"
+#include <cstring>
 
 #include <cuda_fp8.h>
 
@@ -117,6 +118,31 @@ HostInputs read_capture(const Shape& shape, const std::string& manifest_file) {
     input.mla_kv = read_blob<uint16_t>(directory, "mla_kv.bin", shape.tokens() * qk_dim);
     set_ranges(input, shape);
     return input;
+}
+
+// FlashMLA tests/quant.py. Keep the dequantized values for CPU validation.
+std::vector<uint8_t> pack_flash_kv(HostInputs& host) {
+    const size_t count = host.mla_kv.size() / qk_dim;
+    std::vector<uint8_t> packed(count * 656);
+    for (size_t t = 0; t < count; ++t) {
+        auto* dst = packed.data() + t * 656;
+        auto* src = host.mla_kv.data() + t * qk_dim;
+        auto value = [&](int i) { return std::bit_cast<float>(uint32_t(src[i]) << 16); };
+        for (int j = 0; j < 4; ++j) {
+            float maximum = 0;
+            for (int i = j*128; i < (j+1)*128; ++i)
+                maximum = std::max(maximum, std::abs(value(i)));
+            float scale = round_to_bf16(maximum / 448.f);
+            std::memcpy(dst + 512 + 4*j, &scale, sizeof(scale));
+            for (int i = j*128; i < (j+1)*128; ++i) {
+                __nv_fp8_e4m3 x(scale ? value(i) / scale : 0.f);
+                dst[i] = x.__x;
+                src[i] = bf16(float(x) * scale);
+            }
+        }
+        std::memcpy(dst + 528, src + latent_dim, 128);
+    }
+    return packed;
 }
 
 }  // namespace dsa

@@ -1,0 +1,25 @@
+--- a/tilelang/src/tl_templates/cuda/debug.h
++++ b/tilelang/src/tl_templates/cuda/debug.h
+@@ -111,3 +111,3 @@
+ template <>
+-__device__ void debug_print_buffer_value<uint16_t>(const char *msg,
++inline __device__ void debug_print_buffer_value<uint16_t>(const char *msg,
+                                                    const char *buf_name,
+@@ -130,3 +130,3 @@
+ // Specialization for msg-only debug print
+-__device__ void debug_print_msg(const char *msg) {
++inline __device__ void debug_print_msg(const char *msg) {
+   printf("msg='%s' BlockIdx=(%d, %d, %d), ThreadIdx=(%d, %d, %d)\n", msg,
+--- a/flashmla/csrc/sm90/decode/sparse_fp8/components/helpers.h
++++ b/flashmla/csrc/sm90/decode/sparse_fp8/components/helpers.h
+@@ -80,3 +80,2 @@
+ 
+-static constexpr int PEER_ADDR_MASK = 16777216; // peer_addr = my_addr ^ PEER_ADDR_MASK. 不确定是不是在所有显卡上都是这个数字
+ template<typename T>
+@@ -84,3 +83,5 @@
+ T* get_peer_addr(const T* p) {
+-    return (T*)((int64_t)(p) ^ PEER_ADDR_MASK);
++    T* peer;
++    asm("mapa.shared::cluster.u64 %0, %1, %2;" : "=l"(peer) : "l"(p), "r"(blockIdx.x ^ 1u));
++    return peer;
+ }

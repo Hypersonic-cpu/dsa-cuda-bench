@@ -8,9 +8,10 @@ selector buffer directly and writes the BF16 output and FP32 base-2 LSE.
 ## Build
 
 On Linux x86-64, use CMake 3.24 or later, NVCC 12.8 or later, and a C++20 host
-compiler. The included SM90a sources and headers suffice to build offline.
+compiler. Install GNU patch and initialize the pinned sources once. Subsequent builds work offline.
 
 ```sh
+./scripts/init_deps.sh
 ./scripts/build.sh
 cuobjdump --list-elf build/dsa_bench
 cuobjdump --list-ptx build/dsa_bench
@@ -123,8 +124,8 @@ python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install 'torch==2.8.0+cpu' --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r codegen/requirements.txt
-git clone --depth 1 --branch v0.1.15 https://github.com/tile-ai/tilelang.git /tmp/dsa-tilelang
-CUDA_VISIBLE_DEVICES= python codegen/generate.py --upstream /tmp/dsa-tilelang
+./scripts/init_deps.sh
+CUDA_VISIBLE_DEVICES= python codegen/generate.py --upstream third_party/tilelang
 ./scripts/build.sh
 ```
 
@@ -160,3 +161,26 @@ Functional mode checks results and does not measure GPU latency.
 Set `DSA_SIM_FRONTEND=ptx` to run PTX timing with SASS-guided PTX reordering.
 The launcher enables both PTX reorder options and copies the H100
 `sass_primary_hints.rules` into the run directory.
+
+## FlashMLA decode on SM90
+
+Use `--flashmla --q-len 1` to replace the BF16 sparse consumer with the
+[DeepSeek SM90 sparse FP8 decoder](https://github.com/deepseek-ai/FlashMLA/tree/472477e875b746c731eb63669bd81b7def9679db/csrc/sm90/decode/sparse_fp8).
+The TileLang Indexer, Clean Logits and Top-K are unchanged. The default BF16
+path remains available for decode and chunked prefill.
+
+```sh
+build/dsa_bench --flashmla --batch 8 --q-len 1 --kv-len 8192 --warmup 0 --iters 1 --validate
+```
+
+Input preparation packs each token as 512 E4M3 bytes, four FP32 scales
+and 64 BF16 RoPE values (656 bytes). The reference uses the dequantized
+KV. Scheduler metadata is computed once before timing. Each timed iteration
+converts local selector IDs into physical token IDs, runs the two-CTA
+cluster kernel and reduces split outputs with the upstream combine kernel.
+FlashMLA returns natural-log LSE, converted to log2 for validation.
+
+Git pins FlashMLA and TileLang as [submodules](third_party/README.md).
+The peer address helper uses PTX mapa for the other CTA in the two-block
+X grid so it does not depend on Hopper's physical pointer bit encoding.
+Each kernel family uses its own upstream CUTLASS checkout.

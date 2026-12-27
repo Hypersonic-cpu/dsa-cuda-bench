@@ -1,3 +1,6 @@
+#include "smxx/get_mla_metadata.h"
+#include "smxx/mla_combine.h"
+#include "sm90/decode/sparse_fp8/splitkv_mla.h"
 #include "launchers.h"
 
 #include <algorithm>
@@ -16,6 +19,7 @@ struct Options {
     int warmup = 5;
     int iterations = 10;
     uint32_t seed = 0;
+    bool flash = false;
     bool validate = false;
     bool consumer_only = false;
     bool help = false;
@@ -25,7 +29,7 @@ struct Options {
 void usage() {
     std::cout << "Usage: dsa_bench [--batch 1] [--q-len 128] [--kv-len 8192] [--topk 2048]\n"
                  "                 [--q-start P] [--warmup 5] [--iters 10] [--seed 0]\n"
-                 "                 [--indexer-streams 0] [--mode full|consumer-only] [--validate]\n"
+                 "                 [--indexer-streams 0] [--mode full|consumer-only] [--flashmla] [--validate]\n"
                  "                 [--input synthetic|capture] [--input-file MANIFEST]\n";
 }
 
@@ -47,6 +51,7 @@ Options parse(int argc, char** argv) {
             options.help = true;
             return options;
         }
+        if (key == "--flashmla") { options.flash = true; continue; }
         if (key == "--validate") {
             options.validate = true;
             continue;
@@ -154,9 +159,18 @@ struct Event {
     Event& operator=(const Event&) = delete;
 };
 
+__global__ void global_indices(const int* local, int* global, int keys) {
+    int i = blockIdx.x * topk + threadIdx.x;
+    for (int k = 0; k < topk; k += blockDim.x)
+        global[i+k] = local[i+k] + blockIdx.x * keys;
+}
+
 void run(const Options& options) {
     const Shape& shape = options.shape;
-    const auto host = options.capture.empty() ? make_synthetic(shape, options.seed)
+    const bool flash = options.flash;
+    if (flash && shape.queries != 1)
+        throw std::invalid_argument("--flashmla requires --q-len 1");
+    auto host = options.capture.empty() ? make_synthetic(shape, options.seed)
                                                : read_capture(shape, options.capture);
     int device;
     check_cuda(cudaGetDevice(&device), "get CUDA device");
@@ -181,7 +195,8 @@ void run(const Options& options) {
     DeviceBuffer<uint8_t> index_q(full && group == 1 ? host.index_q.size() : 0), index_k(full ? host.index_k.size() : 0);
     DeviceBuffer<float> scales(full ? host.key_scale.size() : 0), weights(full && group == 1 ? host.weights.size() : 0);
     DeviceBuffer<int32_t> starts(full ? host.starts.size() : 0), ends(full ? host.ends.size() : 0), q_start(1);
-    DeviceBuffer<uint16_t> mla_q(host.mla_q.size()), mla_kv(host.mla_kv.size());
+    DeviceBuffer<uint16_t> mla_q(host.mla_q.size()), mla_kv(flash ? 0 : host.mla_kv.size());
+    DeviceBuffer<uint8_t> packed_kv(flash ? shape.tokens()*656 : 0);
     DeviceBuffer<float> logits(full ? size_t(shape.rows()) * shape.keys : 0), lse(size_t(shape.rows()) * heads);
     DeviceBuffer<int32_t> indices(size_t(shape.rows()) * topk);
     DeviceBuffer<uint16_t> output(size_t(shape.rows()) * heads * latent_dim);
@@ -211,11 +226,50 @@ void run(const Options& options) {
     }
     q_start.upload(host.q_start);
     mla_q.upload(host.mla_q);
-    mla_kv.upload(host.mla_kv);
+    if (flash) packed_kv.upload(pack_flash_kv(host));
+    else mla_kv.upload(host.mla_kv);
     const Pipeline io{shape, index_q.data(), index_k.data(), scales.data(), weights.data(),
                       starts.data(), ends.data(), q_start.data(), mla_q.data(), mla_kv.data(),
                       logits.data(), indices.data(), output.data(), lse.data()};
     Stream stream;
+    const int parts = flash ? std::max(properties.multiProcessorCount / 2, 1) : 0;
+    const int splits = flash ? shape.batch + parts : 0;
+    DeviceBuffer<int> metadata(parts * TileSchedulerMetaDataSize), offsets(flash ? shape.batch+1 : 0);
+    DeviceBuffer<int> physical(flash ? size_t(shape.batch)*topk : 0);
+    DeviceBuffer<float> partial_lse(splits * heads), partial_o(size_t(splits)*heads*latent_dim);
+    DecodingParams p{};
+    if (flash) {
+        p.b = shape.batch;
+        p.s_q = p.h_k = 1;
+        p.q_seq_per_hk = p.h_q = p.q_head_per_hk = heads;
+        p.d = qk_dim;
+        p.d_v = latent_dim;
+        p.scale_softmax = 1.f / 24;
+        p.scale_softmax_log2 = p.scale_softmax * M_LOG2E;
+        p.topk = topk;
+        p.q_ptr = mla_q.data();
+        p.k_ptr = packed_kv.data();
+        p.o_ptr = output.data();
+        p.softmax_lse_ptr = lse.data();
+        p.indices_ptr = physical.data();
+        p.q_row_stride = p.q_head_stride = qk_dim;
+        p.o_row_stride = p.o_head_stride = latent_dim;
+        p.q_batch_stride = heads*qk_dim;
+        p.o_batch_stride = heads*latent_dim;
+        p.page_block_size = 64;
+        p.num_blocks = (shape.tokens()+63)/64;
+        p.k_batch_stride = 64*656;
+        p.k_row_stride = p.k_head_stride = 656;
+        p.indices_batch_stride = p.indices_row_stride = topk;
+        p.tile_scheduler_metadata_ptr = metadata.data();
+        p.num_sm_parts = parts;
+        p.num_splits_ptr = offsets.data();
+        p.total_num_splits = splits;
+        p.softmax_lseaccum_ptr = partial_lse.data();
+        p.oaccum_ptr = partial_o.data();
+        GetDecodingMetadataParams meta{nullptr, metadata.data(), offsets.data(), p.b, 64, 5, parts, topk};
+        run_get_mla_metadata_kernel(meta, stream.handle);
+    }
     const auto maps = prepare_launch(io, options.consumer_only, group == 1);
     DeviceBuffer<uint8_t> packed_q(packed_rows * index_heads * index_dim);
     DeviceBuffer<float> packed_weights(packed_rows * index_heads);
@@ -315,7 +369,13 @@ void run(const Options& options) {
             launch_clean_logits(io, stream.handle);
             launch_topk(io, stream.handle);
         }
-        launch_sparse_mla(io, maps, stream.handle);
+        if (flash) {
+            global_indices<<<shape.batch, 256, 0, stream.handle>>>(indices.data(), physical.data(), shape.keys);
+            sm90::run_flash_splitkv_mla_fp8_sparse_kernel(p, stream.handle);
+            run_flash_mla_combine_kernel<cutlass::bfloat16_t>(p, stream.handle);
+        } else {
+            launch_sparse_mla(io, maps, stream.handle);
+        }
     };
 
     Event begin, end;
@@ -336,8 +396,11 @@ void run(const Options& options) {
               << " logits_bytes=" << (full ? size_t(shape.rows()) * shape.keys * sizeof(float) : 0)
               << " warmup=" << options.warmup << " iters=" << options.iterations
               << " avg_ms=" << std::fixed << std::setprecision(4) << elapsed / options.iterations << '\n';
-    if (options.validate)
-        dsa::validate(shape, host, logits.download(), indices.download(), output.download(), lse.download());
+    if (options.validate) {
+        auto values = lse.download();
+        if (flash) for (float& x : values) x *= M_LOG2E;
+        dsa::validate(shape, host, logits.download(), indices.download(), output.download(), values);
+    }
 }
 }  // namespace
 
