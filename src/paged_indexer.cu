@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <numeric>
+#include <random>
 
 namespace dsa {
 namespace {
@@ -31,18 +32,19 @@ __global__ void compact(const float* src, float* dst, int keys, unsigned stride)
 }
 }
 
-void PagedIndexer::prepare(const Pipeline& io, const HostInputs& host, uint8_t* cache) {
+void PagedIndexer::prepare(const Pipeline& io, const HostInputs& host, uint8_t* cache, uint32_t seed) {
     const unsigned batch = io.shape.batch;
     const size_t keys = io.shape.keys;
     const unsigned blocks = batch * pages;
     std::vector<uint8_t> packed(size_t(blocks) * page_bytes);
     std::vector<uint32_t> ids(blocks), meta(2 * (sms + 1));
     std::iota(ids.begin(), ids.end(), 0);
+    std::shuffle(ids.begin(), ids.end(), std::mt19937(seed));
     for (unsigned i = 0; i < blocks; ++i) {
         const size_t start = (i % pages) * page_tokens;
         const size_t n = std::min<size_t>(page_tokens, keys - start);
         const size_t token = (i / pages) * keys + start;
-        auto* out = packed.data() + size_t(i) * page_bytes;
+        auto* out = packed.data() + size_t(ids[i]) * page_bytes;
         std::memcpy(out, host.index_k.data() + token * index_dim, n * index_dim);
         std::memcpy(out + page_tokens * index_dim, host.key_scale.data() + token, n * sizeof(float));
     }

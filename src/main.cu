@@ -250,7 +250,7 @@ void run(const Options& options) {
         dg.table = table.data();
         dg.schedule = schedule.data();
         dg.padded_logits = aligned_logits.data();
-        dg.prepare(io, host, pages.data());
+        dg.prepare(io, host, pages.data(), options.seed);
     }
     const int parts = flash ? std::max(properties.multiProcessorCount / 2, 1) : 0;
     const int splits = flash ? shape.batch + parts : 0;

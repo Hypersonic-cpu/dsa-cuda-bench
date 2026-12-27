@@ -52,7 +52,8 @@ The batch must fit CUDA grid Y and the buffers must fit memory.
 For decode the executable instantiates DeepGEMM's SM90 FP8 paged MQA
 kernel at build time. No JIT or Python runtime is needed. Each physical
 page holds 64 adjacent K vectors followed by their 64 FP32 scales. Pages
-are assigned consecutively per request. Compute the schedule once on the
+are shuffled across the batch using `--seed`. The page table preserves
+logical token order. Compute the schedule once on the
 host using the upstream uniform-length split rule, distributing 256-token
 segments over one CTA per SM. When KV length is not a multiple of 256,
 a timed kernel compacts padded scores before Clean Logits.

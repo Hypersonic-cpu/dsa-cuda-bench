@@ -12,7 +12,7 @@ struct PagedIndexer {
     uint32_t *table, *schedule;
     float* padded_logits;
 
-    void prepare(const Pipeline& io, const HostInputs& host, uint8_t* cache);
+    void prepare(const Pipeline& io, const HostInputs& host, uint8_t* cache, uint32_t seed);
     void launch(const Pipeline& io, cudaStream_t stream) const;
 };
 }
