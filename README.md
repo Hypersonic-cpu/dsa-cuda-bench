@@ -2,7 +2,7 @@
 
 This benchmark runs one DeepSeek-V3.2 attention core on Hopper. The default
 path launches the TileLang FP8 Indexer, Clean Logits, Radix Top-K, and pipelined
-BF16 Sparse MLA on one CUDA stream. Sparse MLA consumes the GPU-generated
+BF16 Sparse MLA on one CUDA stream by default. Sparse MLA consumes the GPU-generated
 selector buffer directly and writes the BF16 output and FP32 base-2 LSE.
 
 ## Build
@@ -32,12 +32,41 @@ verified build.
 ./scripts/profile.sh --q-len 128 --kv-len 8192
 ```
 
-The profile uses one contiguous KV group, 64 Indexer heads, 128 MLA heads,
-and Top-K fixed at 2048. It accepts even query counts and up to 32768 KV
-tokens. By default the first query is at `kv_len - q_len`. The causal range
-of each query must contain at least 2048 keys. The timer includes all four
-launches and the upstream selector-buffer zero initialization. Input
-preparation and validation run outside the timed region.
+Use `--q-len 1` for one decode step or a longer query chunk for prefill
+with an existing prefix. All requests have the same lengths and start position,
+with independent contiguous KV storage. For example:
+
+```sh
+./build/dsa_bench --batch 1   --q-len 1   --kv-len 8192
+./build/dsa_bench --batch 8   --q-len 1   --kv-len 8192
+./build/dsa_bench --batch 128 --q-len 1   --kv-len 32768
+./build/dsa_bench --batch 8   --q-len 128 --kv-len 8192
+```
+
+The profile uses one KV group, 64 Indexer heads, 128 MLA heads and fixed
+Top-K 2048. Query length can be odd. By default the first query is at
+`kv_len - q_len`. Each query must have at least 2048 causal keys.
+The batch must fit CUDA grid Y and the buffers must fit memory.
+
+By default (`--indexer-streams 0`), batch requests share an Indexer
+grid. Each request uses ceil(S/2) CTAs. An unused row pads odd query
+lengths so a CTA always sees one request's KV interval. The upstream
+Indexer uses group-relative KV ranges and a dense output stride. Groups
+are sized to keep extra score workspace at or below 512 MiB. The timed
+path copies each valid score slice device-to-device into the compact
+batch-major layout before Clean Logits. These copies are included in
+CUDA event timing but may not incur modeled cycles in FlashGPU-Sim.
+A group size of one uses the original path without copies.
+
+For comparison, `--indexer-streams 1` launches one grid per request in
+sequence. Positive values above one distribute those launches across
+streams with events before and after the Indexer stage.
+
+Clean Logits and Top-K each run once on
+`B*S` rows in batch-major order, including selector initialization before
+Top-K. Scores occupy `4*B*S*L` bytes. Key indices stay local to each request.
+One Sparse MLA launch processes the batch using grid Y. Input preparation,
+tensor map creation and validation run outside the timed region.
 
 The synthetic Indexer input follows the pinned TileLang example. Q and K
 are standard-normal BF16 values and head weights are standard-normal FP32
@@ -49,7 +78,7 @@ benchmark build. The C++ generator uses a different random stream from PyTorch.
 Before any Top-K launch in full mode, one untimed Indexer/Clean pass checks
 the first radix threshold bucket using the actual FP32 logits and the
 selector's FP16 binning. The report lists the size for each query in query
-order, the maximum, and a histogram in `size:query_count` format. The
+order (row = b*S + s), the maximum, and a histogram in `size:query_count` format. The
 benchmark exits with an error if any bucket exceeds 4096 entries. This applies
 to synthetic and captured inputs. Per-kernel profiles also show the untimed
 preflight launches. `--mode consumer-only` uses a diagnostic selector fixture.
@@ -67,16 +96,17 @@ fields are `dsa-capture-le-v1 q_len kv_len q_start attention_scale`. Use the
 same shape and position in the CLI and the compiled attention scale
 (`0.0416666666666667`). Retain model revision, layer, sequence provenance, and
 tensor hashes with the capture. Put the following raw little-endian,
-contiguous tensors next to the manifest.
+contiguous tensors next to the manifest. B is given by `--batch` and checked
+through the tensor file sizes. S and L are per-request lengths.
 
 | File | Shape | Storage |
 | --- | --- | --- |
-| `index_q.bin` | `[S*64,128]` | FP8 E4M3FN |
-| `index_k.bin` | `[L,128]` | FP8 E4M3FN |
-| `index_k_scale.bin` | `[L]` | FP32 |
-| `weights.bin` | `[S,64]` | FP32 |
-| `mla_q.bin` | `[1,S,128,576]` | BF16 |
-| `mla_kv.bin` | `[1,L,1,576]` | BF16 |
+| `index_q.bin` | `[B,S*64,128]` | FP8 E4M3FN |
+| `index_k.bin` | `[B,L,128]` | FP8 E4M3FN |
+| `index_k_scale.bin` | `[B,L]` | FP32 |
+| `weights.bin` | `[B,S,64]` | FP32 |
+| `mla_q.bin` | `[B,S,128,576]` | BF16 |
+| `mla_kv.bin` | `[B,L,1,576]` | BF16 |
 
 The executable derives the causal ranges and Q-start buffer from the
 position.
@@ -114,7 +144,7 @@ configuration into the run directory and runs one full iteration by default.
 Select strict functional execution with `DSA_SIM_FRONTEND=sass-functional`.
 
 ```sh
-OMP_NUM_THREADS=32 DSA_SIM_FRONTEND=sass-functional \
+OMP_NUM_THREADS=8 OMP_THREAD_LIMIT=8 DSA_SIM_FRONTEND=sass-functional \
 CUDA_INSTALL_PATH=/path/to/cuda-12.8 \
 FLASHGPU_SASS_NVDISASM=/path/to/newer/nvdisasm \
 ./scripts/run_sim.sh /path/to/FlashGPU-Sim build/sim-smoke
@@ -123,14 +153,10 @@ FLASHGPU_SASS_NVDISASM=/path/to/newer/nvdisasm \
 Pass additional benchmark arguments after the run directory to override the
 default smoke shape (`S=2, L=2049`). Use absolute paths for capture manifests.
 
-The local SASS functional smoke test with `OMP_NUM_THREADS=32` stopped in the
-Indexer after 1078 SASS instructions because the simulator lacks functional
-semantics for `VIMNMX3`. SASS timing also stopped on the same instruction.
-End-to-end simulation and selector-to-KV profiling require simulator coverage
-for the emitted instructions.
+The H100 SASS functional path has been checked with `--validate` on
+`(B,S,L) = (1,1,8192), (3,1,2051), (2,3,2053)` using eight threads.
+Functional mode checks results and does not measure GPU latency.
 
 Set `DSA_SIM_FRONTEND=ptx` to run PTX timing with SASS-guided PTX reordering.
 The launcher enables both PTX reorder options and copies the H100
-`sass_primary_hints.rules` into the run directory. The local 32-thread run
-aborted while preparing the Indexer because the generated guide lacked a
-primary SASS item for an ordered `mbarrier` anchor.
+`sass_primary_hints.rules` into the run directory.

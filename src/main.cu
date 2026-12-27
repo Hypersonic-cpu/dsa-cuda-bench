@@ -1,5 +1,6 @@
 #include "launchers.h"
 
+#include <algorithm>
 #include <charconv>
 #include <iomanip>
 #include <iostream>
@@ -11,6 +12,7 @@ using namespace dsa;
 
 struct Options {
     Shape shape;
+    int indexer_streams = 0;
     int warmup = 5;
     int iterations = 10;
     uint32_t seed = 0;
@@ -23,7 +25,7 @@ struct Options {
 void usage() {
     std::cout << "Usage: dsa_bench [--batch 1] [--q-len 128] [--kv-len 8192] [--topk 2048]\n"
                  "                 [--q-start P] [--warmup 5] [--iters 10] [--seed 0]\n"
-                 "                 [--mode full|consumer-only] [--validate]\n"
+                 "                 [--indexer-streams 0] [--mode full|consumer-only] [--validate]\n"
                  "                 [--input synthetic|capture] [--input-file MANIFEST]\n";
 }
 
@@ -66,10 +68,11 @@ Options parse(int argc, char** argv) {
             options.iterations = number<int>(value, key);
         else if (key == "--seed")
             options.seed = number<uint32_t>(value, key);
-        else if (key == "--batch") {
-            if (number<int>(value, key) != 1)
-                throw std::invalid_argument("The compiled profile requires batch=1");
-        } else if (key == "--topk") {
+        else if (key == "--indexer-streams")
+            options.indexer_streams = number<int>(value, key);
+        else if (key == "--batch")
+            options.shape.batch = number<int>(value, key);
+        else if (key == "--topk") {
             if (number<int>(value, key) != topk)
                 throw std::invalid_argument("The compiled profile requires topk=2048");
         } else if (key == "--mode") {
@@ -88,13 +91,15 @@ Options parse(int argc, char** argv) {
             throw std::invalid_argument("Unknown option " + std::string(key));
     }
 
-    auto& [queries, keys, first] = options.shape;
-    if (queries < 2 || queries % 2 || queries > keys || keys < topk || keys > 32768)
-        throw std::invalid_argument("Require even q-len >= 2, q-len <= kv-len and 2048 <= kv-len <= 32768");
+    auto& [queries, keys, first, batch] = options.shape;
+    if (batch < 1 || queries < 1 || queries > keys || keys < topk)
+        throw std::invalid_argument("Require batch >= 1, 1 <= q-len <= kv-len and kv-len >= 2048");
     if (first == -1)
         first = keys - queries;
     if (first < topk - 1 || first > keys - queries)
         throw std::invalid_argument("Require q-start + 1 >= topk and q-start + q-len <= kv-len");
+    if (options.indexer_streams < 0)
+        throw std::invalid_argument("Require indexer-streams >= 0");
     if (options.warmup < 0 || options.iterations < 1)
         throw std::invalid_argument("Require warmup >= 0 and iters >= 1");
     if ((input == "synthetic" && !options.capture.empty()) ||
@@ -161,24 +166,38 @@ void run(const Options& options) {
         throw std::runtime_error("dsa_bench contains Hopper sm_90a kernels and requires an SM90 device");
 
     const bool full = !options.consumer_only;
-    DeviceBuffer<uint8_t> index_q(full ? host.index_q.size() : 0), index_k(full ? host.index_k.size() : 0);
-    DeviceBuffer<float> scales(full ? host.key_scale.size() : 0), weights(full ? host.weights.size() : 0);
+    // Pack independent requests into one official Indexer grid. Each CTA
+    // handles two Q rows, so never let a pair straddle request boundaries.
+    const int padded = shape.queries + shape.queries % 2;
+    const size_t row_bytes = size_t(shape.keys) * sizeof(float);
+    int group = 1;
+    if (full && !options.indexer_streams) {
+        // Bound the dense score workspace by 512 MiB, including padding.
+        while (group < shape.batch && size_t(group + 1) * (group + 1) <=
+               (size_t{512} << 20) / row_bytes / padded)
+            ++group;
+    }
+    const size_t packed_rows = group > 1 ? size_t(shape.batch) * padded : 0;
+    DeviceBuffer<uint8_t> index_q(full && group == 1 ? host.index_q.size() : 0), index_k(full ? host.index_k.size() : 0);
+    DeviceBuffer<float> scales(full ? host.key_scale.size() : 0), weights(full && group == 1 ? host.weights.size() : 0);
     DeviceBuffer<int32_t> starts(full ? host.starts.size() : 0), ends(full ? host.ends.size() : 0), q_start(1);
     DeviceBuffer<uint16_t> mla_q(host.mla_q.size()), mla_kv(host.mla_kv.size());
-    DeviceBuffer<float> logits(full ? size_t(shape.queries) * shape.keys : 0), lse(size_t(shape.queries) * heads);
-    DeviceBuffer<int32_t> indices(size_t(shape.queries) * topk);
-    DeviceBuffer<uint16_t> output(size_t(shape.queries) * heads * latent_dim);
+    DeviceBuffer<float> logits(full ? size_t(shape.rows()) * shape.keys : 0), lse(size_t(shape.rows()) * heads);
+    DeviceBuffer<int32_t> indices(size_t(shape.rows()) * topk);
+    DeviceBuffer<uint16_t> output(size_t(shape.rows()) * heads * latent_dim);
     if (full) {
-        index_q.upload(host.index_q);
+        if (group == 1) {
+            index_q.upload(host.index_q);
+            weights.upload(host.weights);
+        }
         index_k.upload(host.index_k);
         scales.upload(host.key_scale);
-        weights.upload(host.weights);
         starts.upload(host.starts);
         ends.upload(host.ends);
     } else {
-        std::vector<int32_t> fixture(size_t(shape.queries) * topk);
+        std::vector<int32_t> fixture(size_t(shape.rows()) * topk);
         std::mt19937 random(options.seed);
-        for (int q = 0; q < shape.queries; ++q) {
+        for (int q = 0; q < shape.rows(); ++q) {
             std::vector<int32_t> keys(host.ends[q]);
             for (int key = 0; key < host.ends[q]; ++key)
                 keys[key] = key;
@@ -197,21 +216,102 @@ void run(const Options& options) {
                       starts.data(), ends.data(), q_start.data(), mla_q.data(), mla_kv.data(),
                       logits.data(), indices.data(), output.data(), lse.data()};
     Stream stream;
-    const auto maps = prepare_launch(io, options.consumer_only);
+    const auto maps = prepare_launch(io, options.consumer_only, group == 1);
+    DeviceBuffer<uint8_t> packed_q(packed_rows * index_heads * index_dim);
+    DeviceBuffer<float> packed_weights(packed_rows * index_heads);
+    DeviceBuffer<int32_t> packed_starts(packed_rows), packed_ends(packed_rows);
+    DeviceBuffer<float> scratch(group > 1 ? size_t(group) * group * padded * shape.keys : 0);
+    std::vector<Pipeline> groups;
+    std::vector<TensorMaps> group_maps;
+    if (group > 1) {
+        std::vector<uint8_t> q(packed_rows * index_heads * index_dim);
+        std::vector<float> w(packed_rows * index_heads);
+        std::vector<int32_t> lo(packed_rows), hi(packed_rows);
+        for (int b = 0; b < shape.batch; ++b) {
+            const size_t src = size_t(b) * shape.queries;
+            const size_t dst = size_t(b) * padded;
+            std::copy_n(host.index_q.data() + src * index_heads * index_dim,
+                        size_t(shape.queries) * index_heads * index_dim,
+                        q.data() + dst * index_heads * index_dim);
+            std::copy_n(host.weights.data() + src * index_heads, size_t(shape.queries) * index_heads,
+                        w.data() + dst * index_heads);
+            for (int j = 0; j < padded; ++j) {
+                lo[dst + j] = (b % group) * shape.keys;
+                hi[dst + j] = lo[dst + j] + (j < shape.queries ? host.ends[src + j] : 0);
+            }
+        }
+        packed_q.upload(q);
+        packed_weights.upload(w);
+        packed_starts.upload(lo);
+        packed_ends.upload(hi);
+        for (int b = 0; b < shape.batch; b += group) {
+            const int count = std::min(group, shape.batch - b);
+            const size_t row = size_t(b) * padded;
+            const size_t key = size_t(b) * shape.keys;
+            auto part = io;
+            part.shape = Shape{count * padded, count * shape.keys, 0, 1};
+            part.index_q = packed_q.data() + row * index_heads * index_dim;
+            part.index_k += key * index_dim;
+            part.key_scale += key;
+            part.weights = packed_weights.data() + row * index_heads;
+            part.starts = packed_starts.data() + row;
+            part.ends = packed_ends.data() + row;
+            part.logits = scratch.data();
+            groups.push_back(part);
+            group_maps.push_back(prepare_index_maps(part));
+        }
+    }
+    const int lanes = full && options.indexer_streams ? std::min(options.indexer_streams, shape.batch) : 1;
+    std::vector<Stream> workers(lanes - 1);
+    std::vector<Event> done(lanes - 1);
+    Event ready;
+    auto index_batch = [&] {
+        if (group > 1) {
+            for (size_t i = 0; i < groups.size(); ++i) {
+                const auto& part = groups[i];
+                launch_indexer(part, group_maps[i], 0, stream.handle);
+                // Extract only the diagonal blocks. Top-K keeps local indices.
+                for (int r = 0; r < part.shape.queries; ++r) {
+                    const int j = r % padded;
+                    if (j == shape.queries) continue;
+                    const size_t dst = (i * group + r / padded) * shape.queries + j;
+                    const size_t src = size_t(r) * part.shape.keys + size_t(r / padded) * shape.keys;
+                    check_cuda(cudaMemcpyAsync(io.logits + dst * shape.keys, part.logits + src,
+                                               host.ends[dst] * sizeof(float), cudaMemcpyDeviceToDevice,
+                                               stream.handle), "compact Indexer logits");
+                }
+            }
+            return;
+        }
+        // Fork after the previous iteration and join before Clean Logits.
+        if (lanes > 1) {
+            check_cuda(cudaEventRecord(ready.handle, stream.handle), "record Indexer start");
+            for (auto& worker : workers)
+                check_cuda(cudaStreamWaitEvent(worker.handle, ready.handle, 0), "wait for Indexer start");
+        }
+        for (int b = 0; b < shape.batch; ++b) {
+            const int lane = b % lanes;
+            launch_indexer(io, maps, b, lane ? workers[lane - 1].handle : stream.handle);
+        }
+        for (size_t i = 0; i < workers.size(); ++i) {
+            check_cuda(cudaEventRecord(done[i].handle, workers[i].handle), "record Indexer completion");
+            check_cuda(cudaStreamWaitEvent(stream.handle, done[i].handle, 0), "join Indexer streams");
+        }
+    };
     // Read the actual GPU scores once before any Top-K launch. The Indexer
     // and its immutable inputs are the same for preflight and every iteration.
     if (full) {
-        launch_indexer(io, maps, stream.handle);
+        index_batch();
         launch_clean_logits(io, stream.handle);
         check_cuda(cudaStreamSynchronize(stream.handle), "synchronize Top-K preflight");
         std::cout << "topk_preflight input=" << (options.capture.empty() ? "synthetic" : "capture")
-                  << " q_len=" << shape.queries << " kv_len=" << shape.keys
+                  << " batch=" << shape.batch << " q_len=" << shape.queries << " kv_len=" << shape.keys
                   << " q_start=" << shape.first_query << " seed=" << options.seed << '\n';
         check_topk_buckets(shape, host, logits.download());
     }
     auto iteration = [&] {
         if (full) {
-            launch_indexer(io, maps, stream.handle);
+            index_batch();
             launch_clean_logits(io, stream.handle);
             launch_topk(io, stream.handle);
         }
@@ -230,9 +330,10 @@ void run(const Options& options) {
     check_cuda(cudaEventElapsedTime(&elapsed, begin.handle, end.handle), "measure pipeline");
     std::cout << "mode=" << (full ? "full" : "consumer-only")
               << " input=" << (options.capture.empty() ? "synthetic" : "capture")
-              << " batch=1 q_len=" << shape.queries << " kv_len=" << shape.keys
+              << " batch=" << shape.batch << " q_len=" << shape.queries << " kv_len=" << shape.keys
+              << " indexer_group=" << group << " indexer_streams=" << (full ? lanes : 0)
               << " q_start=" << shape.first_query << " topk=" << topk
-              << " logits_bytes=" << (full ? size_t(shape.queries) * shape.keys * sizeof(float) : 0)
+              << " logits_bytes=" << (full ? size_t(shape.rows()) * shape.keys * sizeof(float) : 0)
               << " warmup=" << options.warmup << " iters=" << options.iterations
               << " avg_ms=" << std::fixed << std::setprecision(4) << elapsed / options.iterations << '\n';
     if (options.validate)

@@ -38,11 +38,11 @@ uint8_t e4m3(float value) {
 }
 
 void set_ranges(HostInputs& input, const Shape& shape) {
-    input.starts.assign(shape.queries, 0);
-    input.ends.resize(shape.queries);
+    input.starts.assign(shape.rows(), 0);
+    input.ends.resize(shape.rows());
     input.q_start = {shape.first_query};
-    for (int q = 0; q < shape.queries; ++q)
-        input.ends[q] = shape.first_query + q + 1;
+    for (int q = 0; q < shape.rows(); ++q)
+        input.ends[q] = shape.first_query + q % shape.queries + 1;
 }
 
 template <class T>
@@ -61,18 +61,18 @@ std::vector<T> read_blob(const std::filesystem::path& dir, const char* name, siz
 HostInputs make_synthetic(const Shape& shape, uint32_t seed) {
     HostInputs input;
     Random random(seed);
-    input.index_q.resize(size_t(shape.queries) * index_heads * index_dim);
-    input.index_k.resize(size_t(shape.keys) * index_dim);
-    input.weights.resize(size_t(shape.queries) * index_heads);
-    input.key_scale.resize(shape.keys);
-    input.mla_q.resize(size_t(shape.queries) * heads * qk_dim);
-    input.mla_kv.resize(size_t(shape.keys) * qk_dim);
+    input.index_q.resize(size_t(shape.rows()) * index_heads * index_dim);
+    input.index_k.resize(shape.tokens() * index_dim);
+    input.weights.resize(size_t(shape.rows()) * index_heads);
+    input.key_scale.resize(shape.tokens());
+    input.mla_q.resize(size_t(shape.rows()) * heads * qk_dim);
+    input.mla_kv.resize(shape.tokens() * qk_dim);
     set_ranges(input, shape);
 
     // TileLang's indexer casts BF16 Q directly and scales BF16 K per token.
     for (auto& value : input.index_q)
         value = e4m3(round_to_bf16(random.normal()));
-    for (int key = 0; key < shape.keys; ++key) {
+    for (size_t key = 0; key < shape.tokens(); ++key) {
         std::array<float, index_dim> row;
         float amax = 1e-4f;
         for (auto& value : row) {
@@ -109,12 +109,12 @@ HostInputs read_capture(const Shape& shape, const std::string& manifest_file) {
 
     HostInputs input;
     const auto directory = std::filesystem::path(manifest_file).parent_path();
-    input.index_q = read_blob<uint8_t>(directory, "index_q.bin", size_t(queries) * index_heads * index_dim);
-    input.index_k = read_blob<uint8_t>(directory, "index_k.bin", size_t(keys) * index_dim);
-    input.key_scale = read_blob<float>(directory, "index_k_scale.bin", keys);
-    input.weights = read_blob<float>(directory, "weights.bin", size_t(queries) * index_heads);
-    input.mla_q = read_blob<uint16_t>(directory, "mla_q.bin", size_t(queries) * heads * qk_dim);
-    input.mla_kv = read_blob<uint16_t>(directory, "mla_kv.bin", size_t(keys) * qk_dim);
+    input.index_q = read_blob<uint8_t>(directory, "index_q.bin", size_t(shape.rows()) * index_heads * index_dim);
+    input.index_k = read_blob<uint8_t>(directory, "index_k.bin", shape.tokens() * index_dim);
+    input.key_scale = read_blob<float>(directory, "index_k_scale.bin", shape.tokens());
+    input.weights = read_blob<float>(directory, "weights.bin", size_t(shape.rows()) * index_heads);
+    input.mla_q = read_blob<uint16_t>(directory, "mla_q.bin", size_t(shape.rows()) * heads * qk_dim);
+    input.mla_kv = read_blob<uint16_t>(directory, "mla_kv.bin", shape.tokens() * qk_dim);
     set_ranges(input, shape);
     return input;
 }

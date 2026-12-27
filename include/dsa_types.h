@@ -35,6 +35,10 @@ struct Shape {
     int queries = 128;
     int keys = 8192;
     int first_query = -1;
+    int batch = 1;
+
+    int rows() const { return batch * queries; }
+    size_t tokens() const { return size_t(batch) * keys; }
 };
 
 struct HostInputs {

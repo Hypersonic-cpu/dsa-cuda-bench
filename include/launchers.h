@@ -4,12 +4,18 @@
 
 namespace dsa {
 
-struct alignas(128) TensorMaps {
-    CUtensorMap index_k, index_q, mla_output, mla_q;
+struct alignas(128) IndexMaps {
+    CUtensorMap k, q;
 };
 
-TensorMaps prepare_launch(const Pipeline& io, bool consumer_only);
-void launch_indexer(const Pipeline& io, const TensorMaps& maps, cudaStream_t stream);
+struct alignas(128) TensorMaps {
+    std::vector<IndexMaps> index;
+    CUtensorMap mla_output, mla_q;
+};
+
+TensorMaps prepare_index_maps(const Pipeline& io);
+TensorMaps prepare_launch(const Pipeline& io, bool consumer_only, bool per_request);
+void launch_indexer(const Pipeline& io, const TensorMaps& maps, size_t b, cudaStream_t stream);
 void launch_clean_logits(const Pipeline& io, cudaStream_t stream);
 void launch_topk(const Pipeline& io, cudaStream_t stream);
 void launch_sparse_mla(const Pipeline& io, const TensorMaps& maps, cudaStream_t stream);
