@@ -1,3 +1,4 @@
+#include "paged_indexer.h"
 #include "smxx/get_mla_metadata.h"
 #include "smxx/mla_combine.h"
 #include "sm90/decode/sparse_fp8/splitkv_mla.h"
@@ -19,6 +20,7 @@ struct Options {
     int warmup = 5;
     int iterations = 10;
     uint32_t seed = 0;
+    bool tilelang_indexer = false;
     bool flash = false;
     bool validate = false;
     bool consumer_only = false;
@@ -29,7 +31,7 @@ struct Options {
 void usage() {
     std::cout << "Usage: dsa_bench [--batch 1] [--q-len 128] [--kv-len 8192] [--topk 2048]\n"
                  "                 [--q-start P] [--warmup 5] [--iters 10] [--seed 0]\n"
-                 "                 [--indexer-streams 0] [--mode full|consumer-only] [--flashmla] [--validate]\n"
+                 "                 [--tilelang-indexer] [--indexer-streams 0] [--mode full|consumer-only] [--flashmla] [--validate]\n"
                  "                 [--input synthetic|capture] [--input-file MANIFEST]\n";
 }
 
@@ -51,6 +53,7 @@ Options parse(int argc, char** argv) {
             options.help = true;
             return options;
         }
+        if (key == "--tilelang-indexer") { options.tilelang_indexer = true; continue; }
         if (key == "--flashmla") { options.flash = true; continue; }
         if (key == "--validate") {
             options.validate = true;
@@ -180,20 +183,21 @@ void run(const Options& options) {
         throw std::runtime_error("dsa_bench contains Hopper sm_90a kernels and requires an SM90 device");
 
     const bool full = !options.consumer_only;
+    const bool paged = full && shape.queries == 1 && !options.tilelang_indexer && !options.indexer_streams;
     // Pack independent requests into one official Indexer grid. Each CTA
     // handles two Q rows, so never let a pair straddle request boundaries.
     const int padded = shape.queries + shape.queries % 2;
     const size_t row_bytes = size_t(shape.keys) * sizeof(float);
     int group = 1;
-    if (full && !options.indexer_streams) {
+    if (full && !paged && !options.indexer_streams) {
         // Bound the dense score workspace by 512 MiB, including padding.
         while (group < shape.batch && size_t(group + 1) * (group + 1) <=
                (size_t{512} << 20) / row_bytes / padded)
             ++group;
     }
     const size_t packed_rows = group > 1 ? size_t(shape.batch) * padded : 0;
-    DeviceBuffer<uint8_t> index_q(full && group == 1 ? host.index_q.size() : 0), index_k(full ? host.index_k.size() : 0);
-    DeviceBuffer<float> scales(full ? host.key_scale.size() : 0), weights(full && group == 1 ? host.weights.size() : 0);
+    DeviceBuffer<uint8_t> index_q(full && group == 1 ? host.index_q.size() : 0), index_k(full && !paged ? host.index_k.size() : 0);
+    DeviceBuffer<float> scales(full && !paged ? host.key_scale.size() : 0), weights(full && group == 1 ? host.weights.size() : 0);
     DeviceBuffer<int32_t> starts(full ? host.starts.size() : 0), ends(full ? host.ends.size() : 0), q_start(1);
     DeviceBuffer<uint16_t> mla_q(host.mla_q.size()), mla_kv(flash ? 0 : host.mla_kv.size());
     DeviceBuffer<uint8_t> packed_kv(flash ? shape.tokens()*656 : 0);
@@ -205,8 +209,10 @@ void run(const Options& options) {
             index_q.upload(host.index_q);
             weights.upload(host.weights);
         }
-        index_k.upload(host.index_k);
-        scales.upload(host.key_scale);
+        if (!paged) {
+            index_k.upload(host.index_k);
+            scales.upload(host.key_scale);
+        }
         starts.upload(host.starts);
         ends.upload(host.ends);
     } else {
@@ -232,6 +238,20 @@ void run(const Options& options) {
                       starts.data(), ends.data(), q_start.data(), mla_q.data(), mla_kv.data(),
                       logits.data(), indices.data(), output.data(), lse.data()};
     Stream stream;
+    PagedIndexer dg{};
+    dg.sms = properties.multiProcessorCount;
+    dg.pages = (shape.keys + page_tokens - 1) / page_tokens;
+    dg.stride = (shape.keys + split_tokens - 1) / split_tokens * split_tokens;
+    const size_t blocks = paged ? size_t(shape.batch) * dg.pages : 0;
+    DeviceBuffer<uint8_t> pages(blocks * page_bytes);
+    DeviceBuffer<uint32_t> table(blocks), schedule(paged ? 2*(dg.sms + 1) : 0);
+    DeviceBuffer<float> aligned_logits(paged && dg.stride != shape.keys ? size_t(shape.batch)*dg.stride : 0);
+    if (paged) {
+        dg.table = table.data();
+        dg.schedule = schedule.data();
+        dg.padded_logits = aligned_logits.data();
+        dg.prepare(io, host, pages.data());
+    }
     const int parts = flash ? std::max(properties.multiProcessorCount / 2, 1) : 0;
     const int splits = flash ? shape.batch + parts : 0;
     DeviceBuffer<int> metadata(parts * TileSchedulerMetaDataSize), offsets(flash ? shape.batch+1 : 0);
@@ -270,7 +290,7 @@ void run(const Options& options) {
         GetDecodingMetadataParams meta{nullptr, metadata.data(), offsets.data(), p.b, 64, 5, parts, topk};
         run_get_mla_metadata_kernel(meta, stream.handle);
     }
-    const auto maps = prepare_launch(io, options.consumer_only, group == 1);
+    const auto maps = prepare_launch(io, options.consumer_only, !paged && group == 1);
     DeviceBuffer<uint8_t> packed_q(packed_rows * index_heads * index_dim);
     DeviceBuffer<float> packed_weights(packed_rows * index_heads);
     DeviceBuffer<int32_t> packed_starts(packed_rows), packed_ends(packed_rows);
@@ -320,6 +340,7 @@ void run(const Options& options) {
     std::vector<Event> done(lanes - 1);
     Event ready;
     auto index_batch = [&] {
+        if (paged) return dg.launch(io, stream.handle);
         if (group > 1) {
             for (size_t i = 0; i < groups.size(); ++i) {
                 const auto& part = groups[i];
@@ -391,7 +412,9 @@ void run(const Options& options) {
     std::cout << "mode=" << (full ? "full" : "consumer-only")
               << " input=" << (options.capture.empty() ? "synthetic" : "capture")
               << " batch=" << shape.batch << " q_len=" << shape.queries << " kv_len=" << shape.keys
-              << " indexer_group=" << group << " indexer_streams=" << (full ? lanes : 0)
+              << " indexer=" << (paged ? "deepgemm" : full ? "tilelang" : "none")
+              << " indexer_group=" << (paged ? shape.batch : group)
+              << " indexer_streams=" << (full ? lanes : 0)
               << " q_start=" << shape.first_query << " topk=" << topk
               << " logits_bytes=" << (full ? size_t(shape.rows()) * shape.keys * sizeof(float) : 0)
               << " warmup=" << options.warmup << " iters=" << options.iterations

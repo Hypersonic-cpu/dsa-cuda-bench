@@ -1,7 +1,7 @@
 # DeepSeek-V3.2 DSA CUDA benchmark
 
-This benchmark runs one DeepSeek-V3.2 attention core on Hopper. The default
-path launches the TileLang FP8 Indexer, Clean Logits, Radix Top-K, and pipelined
+This benchmark runs one DeepSeek-V3.2 attention core on Hopper. Decode uses DeepGEMM paged MQA and prefill uses the TileLang FP8 Indexer.
+Both feed TileLang Clean Logits, Radix Top-K, and by default pipelined
 BF16 Sparse MLA on one CUDA stream by default. Sparse MLA consumes the GPU-generated
 selector buffer directly and writes the BF16 output and FP32 base-2 LSE.
 
@@ -49,7 +49,15 @@ Top-K 2048. Query length can be odd. By default the first query is at
 `kv_len - q_len`. Each query must have at least 2048 causal keys.
 The batch must fit CUDA grid Y and the buffers must fit memory.
 
-By default (`--indexer-streams 0`), batch requests share an Indexer
+For decode the executable instantiates DeepGEMM's SM90 FP8 paged MQA
+kernel at build time. No JIT or Python runtime is needed. Each physical
+page holds 64 adjacent K vectors followed by their 64 FP32 scales. Pages
+are assigned consecutively per request. Compute the schedule once on the
+host using the upstream uniform-length split rule, distributing 256-token
+segments over one CTA per SM. When KV length is not a multiple of 256,
+a timed kernel compacts padded scores before Clean Logits.
+
+For prefill or `--tilelang-indexer` with zero streams, requests share an Indexer
 grid. Each request uses ceil(S/2) CTAs. An unused row pads odd query
 lengths so a CTA always sees one request's KV interval. The upstream
 Indexer uses group-relative KV ranges and a dense output stride. Groups
@@ -59,14 +67,14 @@ batch-major layout before Clean Logits. These copies are included in
 CUDA event timing but may not incur modeled cycles in FlashGPU-Sim.
 A group size of one uses the original path without copies.
 
-For comparison, `--indexer-streams 1` launches one grid per request in
+Positive stream counts also select TileLang. `--indexer-streams 1` launches one grid per request in
 sequence. Positive values above one distribute those launches across
 streams with events before and after the Indexer stage.
 
 Clean Logits and Top-K each run once on
 `B*S` rows in batch-major order, including selector initialization before
 Top-K. Scores occupy `4*B*S*L` bytes. Key indices stay local to each request.
-One Sparse MLA launch processes the batch using grid Y. Input preparation,
+The default Sparse MLA launch processes the batch using grid Y. Input preparation,
 tensor map creation and validation run outside the timed region.
 
 The synthetic Indexer input follows the pinned TileLang example. Q and K
@@ -166,7 +174,7 @@ The launcher enables both PTX reorder options and copies the H100
 
 Use `--flashmla --q-len 1` to replace the BF16 sparse consumer with the
 [DeepSeek SM90 sparse FP8 decoder](https://github.com/deepseek-ai/FlashMLA/tree/472477e875b746c731eb63669bd81b7def9679db/csrc/sm90/decode/sparse_fp8).
-The TileLang Indexer, Clean Logits and Top-K are unchanged. The default BF16
+This option is independent of the Indexer choice. The default BF16
 path remains available for decode and chunked prefill.
 
 ```sh
@@ -180,7 +188,7 @@ converts local selector IDs into physical token IDs, runs the two-CTA
 cluster kernel and reduces split outputs with the upstream combine kernel.
 FlashMLA returns natural-log LSE, converted to log2 for validation.
 
-Git pins FlashMLA and TileLang as [submodules](third_party/README.md).
+Git pins DeepGEMM, FlashMLA and TileLang as [submodules](third_party/README.md).
 The peer address helper uses PTX mapa for the other CTA in the two-block
 X grid so it does not depend on Hopper's physical pointer bit encoding.
 Each kernel family uses its own upstream CUTLASS checkout.

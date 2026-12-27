@@ -41,7 +41,8 @@ set(deps "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 set(staged "${CMAKE_CURRENT_BINARY_DIR}/compat")
 set(tl_cutlass "${deps}/tilelang/3rdparty/cutlass/include")
 set(flash_cutlass "${deps}/flashmla/csrc/cutlass/include")
-foreach(dir IN ITEMS "${tl_cutlass}" "${flash_cutlass}")
+set(dg_cutlass "${deps}/deepgemm/third-party/cutlass/include")
+foreach(dir IN ITEMS "${tl_cutlass}" "${flash_cutlass}" "${dg_cutlass}")
     if(NOT EXISTS "${dir}/cutlass/cutlass.h")
         message(FATAL_ERROR "Missing ${dir}. Run scripts/init_deps.sh from the repository root.")
     endif()
@@ -49,6 +50,7 @@ endforeach()
 
 set(sparse flashmla/csrc/sm90/decode/sparse_fp8)
 file(GLOB_RECURSE compat_files CONFIGURE_DEPENDS RELATIVE "${deps}"
+    "${deps}/deepgemm/deep_gemm/include/deep_gemm/common/math.cuh"
     "${deps}/${sparse}/*" "${deps}/tilelang/src/tl_templates/*")
 foreach(file IN LISTS compat_files)
     configure_file("${deps}/${file}" "${staged}/${file}" COPYONLY)
@@ -75,3 +77,8 @@ target_compile_options(dsa_bench PRIVATE
     $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>
     $<$<COMPILE_LANGUAGE:CUDA>:-Xcudafe=--diag_suppress=177>
 )
+
+target_sources(dsa_bench PRIVATE src/paged_indexer.cu)
+set_source_files_properties(src/paged_indexer.cu PROPERTIES
+    INCLUDE_DIRECTORIES "${dg_cutlass};${staged}/deepgemm/deep_gemm/include;${deps}/deepgemm/deep_gemm/include"
+    COMPILE_OPTIONS "--expt-relaxed-constexpr;--use_fast_math")

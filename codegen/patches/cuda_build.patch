@@ -23,3 +23,11 @@
 +    asm("mapa.shared::cluster.u64 %0, %1, %2;" : "=l"(peer) : "l"(p), "r"(blockIdx.x ^ 1u));
 +    return peer;
  }
+--- a/deepgemm/deep_gemm/include/deep_gemm/common/math.cuh
++++ b/deepgemm/deep_gemm/include/deep_gemm/common/math.cuh
+@@ -76 +76,2 @@
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+ CUTLASS_HOST_DEVICE float2 fast_exp_ftz(const float2& x) {
+@@ -82 +83,2 @@
+ }
++#endif
